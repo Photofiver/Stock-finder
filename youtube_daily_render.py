@@ -37,13 +37,13 @@ PHOTO_DIR=Path("village_photos")
 # Fixed, freely licensed real photographs used as illustrative cutaways.
 PHOTO_SCENES={
     "village":("Biłgoraj, Zagroda Sitarska.jpg","K. / VonGoethee","CC0 1.0"),
-    "dinner":("Breakfast on a table (Unsplash).jpg","Unsplash contributor","CC0 1.0"),
+    "dinner":("Breakfast on a table (Unsplash).jpg","Katerina Pavlickova","CC0 1.0"),
     "well":("Studnia Lublin Skansen.jpg","Olek Remesz","CC BY-SA 3.0"),
     "bed":("Skansen PeasantHutRoom002.JPG","Silgrin4D","CC BY-SA 3.0"),
     "wood":("Chopped wood.jpg","Parantaja","Public domain"),
     "fence":("Horse and Fence (Unsplash).jpg","Chance Anderson","CC0 1.0"),
-    "breakfast":("Breakfast is served (Unsplash).jpg","Unsplash contributor","CC0 1.0"),
-    "diary":("Leather notebook (Unsplash).jpg","Unsplash contributor","CC0 1.0"),
+    "breakfast":("Tea with toasted bread and egg.jpg","Umuhiera","CC0 1.0"),
+    "diary":("Leather notebook (Unsplash).jpg","Kelly Jean","CC0 1.0"),
     "coop":("Chicken Coop (Unsplash).jpg","Paulo Morales","CC0 1.0")
 }
 def photo_valid(path):
@@ -65,16 +65,18 @@ def prepare_photos():
     def obtain(pair):
         key,(filename,author,license_name)=pair
         path=PHOTO_DIR/(key+".png")
-        if photo_valid(path): return
+        if photo_valid(path):
+            print("Verified cached photograph:",key,flush=True)
+            return
         name=filename.replace(" ","_")
         h=hashlib.md5(name.encode("utf-8")).hexdigest()
         encoded=quote(name,safe="")
         root=f"https://upload.wikimedia.org/wikipedia/commons/{h[0]}/{h[:2]}/{encoded}"
         thumb=f"https://upload.wikimedia.org/wikipedia/commons/thumb/{h[0]}/{h[:2]}/{encoded}/960px-{encoded}"
-        for url in (thumb,root):
+        for url in (root,thumb,"https://commons.wikimedia.org/wiki/Special:FilePath/"+encoded):
             try:
                 req=Request(url,headers={"User-Agent":"VillageTraderJournal/1.0 (https://github.com/Photofiver/Stock-finder)"})
-                with urlopen(req,timeout=25) as response:
+                with urlopen(req,timeout=12) as response:
                     raw=response.read(32*1024*1024)
                 from io import BytesIO
                 with Image.open(BytesIO(raw)) as src:
@@ -85,9 +87,9 @@ def prepare_photos():
                     print("Verified licensed photograph:",key,filename,flush=True)
                     return
             except (OSError,ValueError) as err:
-                print("Photograph download retry:",key,type(err).__name__,flush=True)
+                print("Photograph download retry:",key,str(err),flush=True)
         raise RuntimeError("Could not retrieve licensed photograph: "+key)
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         list(pool.map(obtain,PHOTO_SCENES.items()))
     print("All licensed village photographs ready:",len(PHOTO_SCENES),flush=True)
 
@@ -847,7 +849,8 @@ async def render():
             track.write(spoken)
             frame_count = math.ceil((track.tell() - start) / samples_per_frame)
             track.write(np.zeros(frame_count * samples_per_frame - (track.tell() - start), dtype=np.float32))
-            stages=max(1,math.ceil(frame_count/(3*frames_per_second)))
+            # Encode a static photograph or chart just once. Only animated trade replays need progressive stages.
+            stages=max(1,math.ceil(frame_count/(5*frames_per_second))) if isinstance(chart,dict) and chart.get("kind")=="replay" and not chart.get("reveal") else 1
             for j in range(stages):
                 frames=frame_count*(j+1)//stages-frame_count*j//stages
                 stage_chart=chart
@@ -913,4 +916,8 @@ async def render():
         date += " | " + os.environ["REPORT_EDITION"]
     (OUT/"metadata.json").write_text(json.dumps({"title":(headline+" | "+date)[:100],"description":"BloFin Bot Replay | Episode "+now.astimezone(UK).strftime("%Y-%m-%d")+"\nHistorical results for RSI89_SHORT since 28 October 2026 only; excludes earlier strategies. A fictional rural European comedy diary with illustrative real photographs and real historical trade records and verified project context. Fictional chores and dialogue do not explain actual execution outcomes. Results are classified after recorded fees. Not financial or any other advice. Capital is at risk.\nSource: https://github.com/Photofiver/Stock-finder\n\nPhoto credits (illustrations, not the actual fictional character):\n"+photo_credits(),"tags":["BloFin","RSI","trading bot","crypto trading","trading journal"]},indent=2))
 if __name__=="__main__":
-    asyncio.run(render())
+    import sys
+    if "--photos-only" in sys.argv:
+        prepare_photos()
+    else:
+        asyncio.run(render())

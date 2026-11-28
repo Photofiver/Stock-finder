@@ -71,8 +71,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: village_photos
-          key: village-trader-licensed-photos-v2
-      - name: Render MP4 without publishing
+          key: village-trader-licensed-photos-v3
+      - name: Install video dependencies
         if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
         run: |
           set -eu
@@ -83,9 +83,21 @@ jobs:
           /tmp/bootstrap/bin/pip install uv
           /tmp/bootstrap/bin/uv venv --python 3.12 /tmp/youtube-video
           /tmp/bootstrap/bin/uv pip install --python /tmp/youtube-video/bin/python pillow num2words kokoro-onnx soundfile imageio-ffmpeg google-api-python-client google-auth
-          curl -fL --retry 2 -o kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx
-          curl -fL --retry 2 -o voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin
-          /tmp/youtube-video/bin/python youtube_daily_render.py
+      - name: Download and verify nine licensed photographs
+        if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
+        timeout-minutes: 4
+        run: /tmp/youtube-video/bin/python -u youtube_daily_render.py --photos-only
+      - name: Download narrator models
+        if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
+        timeout-minutes: 5
+        run: |
+          set -eu
+          curl -fL --retry 2 --connect-timeout 15 --max-time 120 -o kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx
+          curl -fL --retry 2 --connect-timeout 15 --max-time 120 -o voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin
+      - name: Render MP4 without publishing
+        if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
+        timeout-minutes: 15
+        run: /tmp/youtube-video/bin/python -u youtube_daily_render.py
       - name: Verify rendered file without storing artifacts
         if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
         run: |
