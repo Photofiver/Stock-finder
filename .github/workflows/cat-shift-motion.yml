@@ -49,6 +49,16 @@ jobs:
           /tmp/video/bin/python -u cat_shift_motion.py
           FF=$(/tmp/video/bin/python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
           "$FF" -v error -xerror -i youtube_output/report.mp4 -f null -
+          /tmp/video/bin/python - <<'PY'
+          from pathlib import Path
+          import json,subprocess,imageio_ffmpeg
+          files=sorted(Path("youtube_output").glob("sentence-*.mp4"))
+          assert len(files)==24
+          text=Path("youtube_output/The_Cat_Shift_Transcript.txt").read_text().split("\n\nFootage credits")[0]
+          assert len(text.split("\n\n"))==len(files)
+          probe=subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-i","youtube_output/report.mp4","-hide_banner"],capture_output=True,text=True).stderr
+          print(probe)
+          PY
           cp youtube_daily_upload.py youtube_output/
       - uses: actions/upload-artifact@v4
         with:
@@ -83,7 +93,7 @@ jobs:
           from pathlib import Path
           p=Path("youtube_output/youtube_daily_upload.py")
           s=p.read_text().replace('datetime.now(ZoneInfo("Europe/London"))','datetime(2026,11,28,15,11,tzinfo=ZoneInfo("Europe/London"))')
-          s=s.replace("village trader licensed photo edition","captioned live action cat shift edition")
+          s=s.replace("village trader licensed photo edition","sentence matched cat shift edition")
           start=s.index('            meta["title"] = ')
           stop=s.index('\n',start)
           p.write_text(s[:start]+'            meta["title"] = "The Cat Shift | Seven Trades and One Very Busy Paw"'+s[stop:])
