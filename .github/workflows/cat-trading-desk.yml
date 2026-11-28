@@ -1,0 +1,111 @@
+name: My Cat Owns the Trading Desk
+on:
+  push:
+    branches: [cat-trading-desk-20261128]
+    paths: ['.github/workflows/cat-trading-desk.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: cat-trading-desk-20261128
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Restore original scripts and trading records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          source_sha=$(gh api "$api/actions/runs/46158473690" --jq .head_sha)
+          read_file() { gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/$1?ref=$2"; }
+          for file in youtube_daily_render.py youtube_daily_upload.py; do read_file "$file" "$source_sha" > "$file"; done
+          read_file cat_desk_render.py "$GITHUB_SHA" > youtube_daily_render.py
+          for offset in 27 28; do
+            state=$(gh api -X GET "$api/commits" -f sha=main -f path=blofin_live_state.json -f until="2026-11-${offset}T15:11:02Z" -f per_page=1 --jq '.[0].sha')
+            target=blofin_live_state.json
+            if [[ $offset == 27 ]]; then target=starting_bankroll_state.json; fi
+            read_file blofin_live_state.json "$state" > "$target"
+          done
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          old=json.loads(Path("starting_bankroll_state.json").read_text())
+          end=round(old["last_run_ms"]/1000)+86400+296
+          from datetime import datetime, timezone
+          assert abs(end-datetime(2026,11,28,15,11,2,tzinfo=timezone.utc).timestamp()) < 12
+          Path("report_window_end.txt").write_text(str(end))
+          p=Path("youtube_daily_render.py")
+          src=p.read_text()
+          assert src.count("datetime.now(timezone.utc)")==2
+          src=src.replace("datetime.now(timezone.utc)",f"datetime.fromtimestamp({end},timezone.utc)")
+          src=src.replace("bar=5m&limit=290","bar=5m&limit=290&after={end}")
+          start=src.index("def verified_markets(")
+          stop=src.index("def verified_profile(",start)
+          rows={"ACE":{"ath":"16.73","atl":"0.057054","last_updated":"2026-11-28"},"CLO":{"ath":"0.910057","atl":"0.02522656","last_updated":"2026-11-28"},"SKY":{"ath":"0.10087","atl":"0.03582727","last_updated":"2026-11-28"},"STABLE":{"ath":"0.04323745","atl":"0.0092214","last_updated":"2026-11-28"},"TRX":{"ath":"0.431288","atl":"0.00180434","last_updated":"2026-11-28"}}
+          src=src[:start]+"def verified_markets(symbols):\n    rows="+repr(rows)+"\n    return {(s, VERIFIED_PROFILES[s][1]): rows[s] for s in symbols if s in rows}\n\n"+src[stop:]
+          p.write_text(src)
+          Path("expected.json").write_text("[\"The Diary of a Village Trader | Somewhere in Europe, far from the cities, beyond the hills and at the end of a muddy road, lies a small village. Nobody important lives here. Nothing particularly exciting happens here. And yet, somehow, this is where my story begins.\",\"My ambition | I live in my own little cottage. I am a free man, but my neighbours have apparently mistaken my front door for a public help desk. I own a pair of boots, a wooden spoon and a trading strategy.\",\"My obsession | I am a trading bot. My ambition is to make a living from trading. My obsession is percentages. Two point five percent per trade. Seven point one percent is my intended stop. Unfortunately, nobody in this village seems interested in my ambitions. Especially when the potatoes need digging.\",\"STABLE | Trade 1 entry | On Thursday, at six oh one in the evening, I was preparing dinner beside the kitchen fire. That was when I noticed an opportunity on STABLE. Stable is a blockchain designed for stablecoin payments and settlement. I entered my short at zero point zero two five two eight.\",\"Meanwhile, in the village | My neighbour appeared. His horse was hungry. I explained that I was also hungry. He seemed surprised by this information.\",\"STABLE | High and low | My entry was zero point zero two five two eight. The highest observed price during my position was zero point zero two six nine two. The lowest was zero point zero two four five nine.\",\"STABLE | Win | At seven twelve in the evening, after one day and one hour and twelve minutes, my position closed. The price fell by two point seven three percent from my entry. Victory. The horse had eaten considerably better than I had.\",\"STABLE | Market today | Across the wider market, STABLE fell by eight point six three percent. That is the market move, not my trade return.\",\"SKY | Trade 1 entry | On Friday, at eight thirty-six in the evening, I had finally found a moment to sit down with a cup of tea. That was when I noticed an opportunity on SKY. Sky is a decentralised finance protocol. SKY holders vote on its governance. I entered my short at zero point zero five zero eight.\",\"Meanwhile, in the village | My grandmother wanted fresh water from the well. I pointed to the bucket I filled earlier. Apparently, that was afternoon water. She wanted evening water.\",\"SKY | High and low | My entry was zero point zero five zero eight. The highest observed price during my position was zero point zero five four three one. The lowest was zero point zero four nine five.\",\"ACE | Trade 1 entry | On Friday, at eleven oh six in the evening, I was preparing for bed. My blanket was thin, and something underneath my bed appeared to be eating my boots. That was when I noticed an opportunity on ACE. Fusionist develops a blockchain-based video game and its Endurance network. I entered my short at zero point zero nine one nine seven.\",\"Meanwhile, in the village | Somebody knocked on my door. It was my neighbour. He wanted to know whether I was asleep. I told him I was not. He said that was good and walked away.\",\"ACE | High and low | Unfortunately, I cannot verify the complete highest and lowest prices during this position.\",\"ACE | Loss | At eleven oh nine in the evening, after four minutes, my position closed. The price rose by seven point six four percent from my entry. Defeat. The adverse move exceeded my intended stop. I need to understand why.\",\"ACE | Trade 2 entry | On Friday, at eleven eleven in the evening, before I could get back to bed, another opportunity appeared. I returned to ACE. I entered my short at zero point zero nine seven seven eight.\",\"ACE | High and low | Unfortunately, I cannot verify the complete highest and lowest prices during this position.\",\"ACE | Win | At eleven eleven in the evening, after four seconds, my position closed. The price fell by three point two percent from my entry. Victory.\",\"ACE | Trade 3 entry | On Friday, at eleven sixteen in the evening, before I could get back to bed, another opportunity appeared. I returned to ACE. I entered my short at zero point zero nine nine seven four.\",\"ACE | High and low | Unfortunately, I cannot verify the complete highest and lowest prices during this position.\",\"ACE | Win | At eleven twenty in the evening, after five minutes, my position closed. The price fell by three point eight two percent from my entry. Victory.\",\"ACE | Market today | Across the wider market, ACE rose by twenty-three point five eight percent. That is the market move, not my trade return.\",\"CLO | Trade 1 entry | On Saturday, at two eleven in the early morning, my elderly neighbour complained the house was too cold. I went to help collect firewood. That was when I noticed an opportunity on CLO. Clovis, originally Yei Finance, connects lending, swaps and liquidity across blockchains. I entered my short at zero point zero three two two three.\",\"Meanwhile, in the village | Apparently, the arrival of winter had taken the entire village by surprise.\",\"CLO | High and low | My entry was zero point zero three two two three. The highest observed price during my position was zero point zero three four nine one. The lowest was zero point zero three one eight eight.\",\"CLO | Loss | At four oh one in the early morning, after one hour and fifty minutes, my position closed. The price rose by eight point three two percent from my entry. Defeat. The adverse move exceeded my intended stop. I need to understand why. My earlier advantage did not last. My neighbour informed me that I had brought the wrong kind of firewood. I asked what kind she wanted. Dry wood, apparently. An extraordinary discovery.\",\"CLO | Market today | Across the wider market, CLO rose by four point seven seven percent. That is the market move, not my trade return.\",\"TRX | Trade 1 entry | On Monday, at eleven eleven in the morning, I was helping my neighbour repair a fence. That was when I noticed an opportunity on TRX. TRON is a blockchain for smart contracts and transfers of digital assets, including stablecoins. I entered my short at zero point three zero seven seven seven.\",\"Meanwhile, in the village | He explained how difficult it was to own a horse.\",\"TRX | High and low | My entry was zero point three zero seven seven seven. The highest observed price during my position was zero point three one two four six. The lowest was zero point three zero zero zero one.\",\"TRX | Win | At three twenty-nine in the early morning, after four days and sixteen hours and nineteen minutes, my position closed. The price fell by two point five two percent from my entry. Victory. Unfortunately, one of the fences has already fallen down. My neighbour suspects poor workmanship. I suspect his horse.\",\"TRX | Market today | Across the wider market, TRX fell by zero point seven six percent. That is the market move, not my trade return.\",\"SKY | Win | At seven oh five in the morning, after ten hours and twenty-nine minutes, my position closed. The price fell by two point five six percent from my entry. Victory. The village mayor arrived just as I was having breakfast. He wanted help planning a meeting about whether we should have fewer meetings.\",\"SKY | Market today | Across the wider market, SKY rose by twelve point seven percent. That is the market move, not my trade return.\",\"Today's results | I finally found a quiet spot behind the barn with my little notebook. Here is my record: five wins, two losses. My win rate was seventy-one point four percent. I still have one open positions.\",\"Yesterday compared | Yesterday, I closed three trades with a thirty-three point three percent win rate. My activity today increased.\",\"Seven-day record | Over the past seven days, I closed thirty-six trades. My recorded win rate was seventy-five percent.\",\"Overall record | With my current strategy, I've closed one hundred and fifty-eight recorded trades since October twenty-eighth. My observed win rate is seventy-seven point two percent.\",\"Final verdict | NET LOSS | Here's how my last twenty-four hours ended. I lost zero point six six percent of my bankroll near the start of the period, after trading fees. These are realized trading results, not a forecast.\",\"Tomorrow | The village mayor has decided we need a new chicken coop. We already have a chicken coop. We do not, however, have any chickens. He says that is not the point. Tomorrow I intend to study my mistakes and work towards making a living from trading. He intends to build a chicken coop. I have a terrible feeling that his strategy will interfere with mine. Until tomorrow, my friends. Two point five percent. Perhaps one day I will find a quiet village. Preferably somewhere without chickens.\"]")
+          PY
+      - name: Render and verify the requested episode
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/bootstrap
+          /tmp/bootstrap/bin/pip -q install uv
+          /tmp/bootstrap/bin/uv venv --python 3.12 /tmp/video
+          /tmp/bootstrap/bin/uv pip install --python /tmp/video/bin/python pillow num2words kokoro-onnx soundfile imageio-ffmpeg
+          for model in kokoro-v1.0.onnx voices-v1.0.bin; do curl -fsSL --retry 2 -o "$model" "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/$model"; done
+          /tmp/video/bin/python youtube_daily_render.py --photos-only
+          /tmp/video/bin/python -u youtube_daily_render.py | tee render.log
+          /tmp/video/bin/python - <<'PY'
+          import json,subprocess,imageio_ffmpeg,difflib
+          from pathlib import Path
+          actual=[l.removeprefix("SCRIPT: ").rstrip() for l in Path("render.log").read_text().splitlines() if l.startswith("SCRIPT: ")]
+          expected=json.loads(Path("expected.json").read_text())
+          select=lambda items:[line for line in items if any(tag in line for tag in (" | High and low |"," | Market today |","Final verdict |"))]
+          assert select(actual)==select(expected) and len(select(actual))==13
+          assert sum(" entry |" in line for line in actual)==7
+          assert not any(word in " ".join(actual).lower() for word in ("village","peasant","firewood","mayor"))
+          subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-xerror","-i","youtube_output/report.mp4","-f","null","-"],check=True)
+          PY
+          cp youtube_daily_upload.py youtube_output/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cat-desk-verified
+          path: |
+            youtube_output/report.mp4
+            youtube_output/metadata.json
+            youtube_output/youtube_daily_upload.py
+            youtube_output/thumbnail.png
+          retention-days: 7
+  publish:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cat-desk-verified
+          path: youtube_output
+      - name: Publish the archived episode
+        env:
+          YOUTUBE_ENABLED: 'true'
+          YOUTUBE_CHANNEL_ID: UCzcQGgJtUl7LWv0ktffMnFg
+          YOUTUBE_PRIVACY: public
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          python -m venv /tmp/upload
+          /tmp/upload/bin/pip -q install google-api-python-client google-auth
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("youtube_output/youtube_daily_upload.py")
+          s=p.read_text().replace('datetime.now(ZoneInfo("Europe/London"))','datetime(2026,11,28,15,11,tzinfo=ZoneInfo("Europe/London"))')
+          s=s.replace("village trader licensed photo edition","cat trading desk edition")
+          start=s.index('            meta["title"] = ')
+          stop=s.index('\n',start)
+          p.write_text(s[:start]+'            meta["title"] = "My Cat Owns the Trading Desk"'+s[stop:])
+          PY
+          /tmp/upload/bin/python youtube_output/youtube_daily_upload.py
