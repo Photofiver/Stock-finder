@@ -21,6 +21,7 @@ jobs:
           source_sha=$(gh api "$api/actions/runs/46158473690" --jq .head_sha)
           read_file() { gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/$1?ref=$2"; }
           for file in youtube_daily_render.py youtube_daily_upload.py; do read_file "$file" "$source_sha" > "$file"; done
+          read_file cat_desk_scenes.jpg.b64 "$GITHUB_SHA" | base64 -d > cat_desk_scenes.jpg
           read_file cat_desk_render.py "$GITHUB_SHA" > youtube_daily_render.py
           for offset in 27 28; do
             state=$(gh api -X GET "$api/commits" -f sha=main -f path=blofin_live_state.json -f until="2026-11-${offset}T15:11:02Z" -f per_page=1 --jq '.[0].sha')
@@ -103,7 +104,7 @@ jobs:
           from pathlib import Path
           p=Path("youtube_output/youtube_daily_upload.py")
           s=p.read_text().replace('datetime.now(ZoneInfo("Europe/London"))','datetime(2026,11,28,15,11,tzinfo=ZoneInfo("Europe/London"))')
-          s=s.replace("village trader licensed photo edition","cat trading desk edition")
+          s=s.replace("village trader licensed photo edition","Miso desk diary edition")
           start=s.index('            meta["title"] = ')
           stop=s.index('\n',start)
           p.write_text(s[:start]+'            meta["title"] = "My Cat Owns the Trading Desk"'+s[stop:])
