@@ -55,6 +55,7 @@ jobs:
           name: cat-desk-verified
           path: |
             youtube_output/report.mp4
+            youtube_output/The_Cat_Shift_Transcript.txt
             youtube_output/metadata.json
             youtube_output/youtube_daily_upload.py
           retention-days: 7
@@ -82,7 +83,7 @@ jobs:
           from pathlib import Path
           p=Path("youtube_output/youtube_daily_upload.py")
           s=p.read_text().replace('datetime.now(ZoneInfo("Europe/London"))','datetime(2026,11,28,15,11,tzinfo=ZoneInfo("Europe/London"))')
-          s=s.replace("village trader licensed photo edition","live action cat shift edition")
+          s=s.replace("village trader licensed photo edition","captioned live action cat shift edition")
           start=s.index('            meta["title"] = ')
           stop=s.index('\n',start)
           p.write_text(s[:start]+'            meta["title"] = "The Cat Shift | Seven Trades and One Very Busy Paw"'+s[stop:])
