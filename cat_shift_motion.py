@@ -1,3 +1,5 @@
+import re
+import textwrap
 import hashlib
 import json
 import math
@@ -110,9 +112,29 @@ for story,row in zip(stories,rows):
     delta=(float(row["close_price"])/float(row["open_price"])-1)*100
     speech.append(story+f" On {sym}, the price {'fell' if delta<0 else 'rose'} by {abs(delta):.2f} percent from entry to exit. The short closed with a {'profit' if D(row['net_pnl_usdt'])>0 else 'loss'} after fees.")
 speech.extend([f"The final count was {wins} wins and {7-wins} losses. After fees the account lost {abs(pct):.2f} percent of its opening bankroll. Seven trades, and the ball is pretty much where it started.","I am closing the ledger. Good luck explaining the end of a shift to a cat."])
+(OUT/"The_Cat_Shift_Transcript.txt").write_text("\n\n".join(speech)+"\n",encoding="utf-8")
 segments=[]
 for i,((clip,offset),line) in enumerate(zip(shots,speech)):
-    arr,sr=voice.create(natural_numbers(line),voice="bm_george",speed=1.0,lang="en-gb",trim=True)
+    # Time each caption against the rendered speech for that phrase.
+    phrases=[]
+    for sentence in re.split(r'(?<=[.!?])\s+',line):
+        phrases.extend(textwrap.wrap(sentence, width=69,break_long_words=False,break_on_hyphens=False))
+    chunks=[]
+    cues=[]
+    sample=0
+    def stamp(samples,rate):
+        ms=round(samples*1000/rate)
+        return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02},{ms%1000:03}"
+    for number,phrase in enumerate(phrases,1):
+        piece,sr=voice.create(natural_numbers(phrase),voice="bm_george",speed=1.0,lang="en-gb",trim=True)
+        piece=np.pad(piece,(0,round(sr*.10)))
+        lines=textwrap.fill(phrase,width=39,break_long_words=False,break_on_hyphens=False)
+        cues.append(f"{number}\n{stamp(sample,sr)} --> {stamp(sample+len(piece),sr)}\n{lines}\n")
+        sample+=len(piece)
+        chunks.append(piece)
+    arr=np.concatenate(chunks)
+    sub=OUT/f"captions-{i}.srt"
+    sub.write_text("\n".join(cues),encoding="utf-8")
     audio=OUT/f"voice-{i}.wav"; sf.write(audio,np.pad(arr,(0,round(sr*.25))),sr)
     seconds=len(arr)/sr+.25
     picture=overlay(i,rows[i-1] if 1<=i<=7 else None)
@@ -127,7 +149,7 @@ for i,((clip,offset),line) in enumerate(zip(shots,speech)):
         if dur<=0:continue
         f=OUT/f"motion-{i}-{k}.mp4";encode((cid,off),dur,f);cuts.append(f)
     manifest=OUT/f"parts-{i}.txt";manifest.write_text("".join(f"file '{f.name}'\n" for f in cuts))
-    subprocess.run([FF,"-y","-v","error","-f","concat","-safe","0","-i",str(manifest),"-i",str(audio),"-map","0:v","-map","1:a","-c:v","copy","-af","loudnorm=I=-14:LRA=7:TP=-1.5","-ar","48000","-c:a","aac","-b:a","144k",str(segment)],check=True)
+    subprocess.run([FF,"-y","-v","error","-f","concat","-safe","0","-i",str(manifest),"-i",str(audio),"-map","0:v","-map","1:a","-vf",f"subtitles={sub}:force_style='Fontname=DejaVu Sans,Fontsize=16,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H55000000,BorderStyle=3,Outline=2,Shadow=0,Alignment=8,MarginV=61'","-c:v","libx264","-preset","veryfast","-crf","20","-af","loudnorm=I=-14:LRA=7:TP=-1.5","-ar","48000","-c:a","aac","-b:a","144k",str(segment)],check=True)
     segments.append(segment);print(f"Motion cut {i+1}: {seconds:.1f}s",flush=True)
 manifest=OUT/"cuts.txt";manifest.write_text("".join(f"file '{f.name}'\n" for f in segments))
 subprocess.run([FF,"-y","-v","error","-f","concat","-safe","0","-i",str(manifest),"-c","copy","-movflags","+faststart",str(OUT/"report.mp4")],check=True)
