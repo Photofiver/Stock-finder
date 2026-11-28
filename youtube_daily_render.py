@@ -8,7 +8,7 @@ from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from num2words import num2words
 import imageio_ffmpeg, soundfile
 from kokoro_onnx import Kokoro
@@ -33,13 +33,99 @@ def money(n):
     return sign+words(whole)+(" dollar" if whole==1 else " dollars")+((" and "+words(frac)+" cents") if frac else "")+" in Tether"
 def pnl_text(n):
     return ("Net loss: "+money(abs(n))) if n<0 else ("Net profit: "+money(n))
+PHOTO_DIR=Path("village_photos")
+PHOTO_SCENES={
+    "village":"wide environmental portrait of a muddy rural European village with timber cottages, distant green hills, wooden fences, a dirt road and a small farmhouse, late autumn, young village man in foreground",
+    "dinner":"rustic wooden cottage kitchen at dusk, man with a bowl of soup, horse looking in through an open stable door, warm firelight",
+    "well":"man carrying a wooden bucket beside a stone well, old woman with a headscarf in background, blue evening light, rural cottage",
+    "bed":"man in his small wooden bedroom by candlelight, sitting on a simple bed, old leather boots and a mischievous cat under the bed, nighttime",
+    "wood":"man carrying a bundle of firewood in a frosty village courtyard, dark blue predawn light, visible breath, wooden cottages",
+    "fence":"man repairing a broken wooden fence with hand tools, a brown horse behind the fence, autumn daylight, muddy rural farm",
+    "breakfast":"man sitting at a rustic wooden table eating breakfast, cup of tea and bread, soft early morning light through cottage window",
+    "diary":"man sitting beside a weathered wooden barn writing in a leather notebook, quiet afternoon, rural landscape",
+    "coop":"man staring with a weary amused expression at a half-built empty wooden chicken coop, village neighbour in background, garden tools, autumn afternoon"
+}
+def photo_valid(path):
+    try:
+        with Image.open(path) as im:
+            return im.width>=512 and im.height>=384 and im.mode in ("RGB","RGBA") and im.convert("RGB").getextrema()!=((0,0),(0,0),(0,0))
+    except (OSError,ValueError):
+        return False
+
+def prepare_photos():
+    # Generate original fictional images locally on the Actions runner, not via a paid API.
+    PHOTO_DIR.mkdir(exist_ok=True)
+    pending=[key for key in PHOTO_SCENES if not photo_valid(PHOTO_DIR/(key+".png"))]
+    if not pending:
+        print("All village photographs verified from cache:",len(PHOTO_SCENES))
+        return
+    import tempfile, zipfile, stat
+    with tempfile.TemporaryDirectory(prefix="village-photo-") as td:
+        work=Path(td)
+        archive=work/"engine.zip"
+        engine_url="https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1001-50a64f0/sd-master-50a64f0-bin-Linux-Ubuntu-24.04-x86_64.zip"
+        model_url="https://huggingface.co/second-state/Realistic_Vision_V6.0_B1-GGUF/resolve/main/realisticVisionV60B1_v51HyperVAE-Q5_0.gguf"
+        for url,target in ((engine_url,archive),(model_url,work/"model.gguf")):
+            subprocess.run(["curl","--fail","--location","--retry","3","--connect-timeout","30","--max-time","900","-o",str(target),url],check=True)
+        with zipfile.ZipFile(archive) as z:
+            for name in z.namelist():
+                if not (work/name).resolve().is_relative_to(work.resolve()):
+                    raise RuntimeError("Unexpected engine archive path")
+            z.extractall(work)
+        cli=next(work.rglob("sd-cli"),None)
+        if cli is None: raise RuntimeError("Photo generation engine executable missing")
+        cli.chmod(cli.stat().st_mode|stat.S_IXUSR)
+        env=dict(os.environ,LD_LIBRARY_PATH=str(cli.parent)+":"+os.environ.get("LD_LIBRARY_PATH",""))
+        help_result=subprocess.run([str(cli),"--help"],env=env,capture_output=True,text=True)
+        help_text=help_result.stdout+help_result.stderr
+        print("Photo engine command-line inspected")
+        common="photorealistic cinematic movie still, natural realistic skin texture, 35mm documentary photography, young adult male European villager, messy brown hair, short stubble, beige linen shirt, brown wool vest, muddy boots, fully clothed, rustic historical European village, natural light, realistic anatomy, detailed environment"
+        for key in pending:
+            path=(PHOTO_DIR/(key+".png")).resolve()
+            prompt=common+", "+PHOTO_SCENES[key]
+            cmd=[str(cli),"-m",str(work/"model.gguf"),"-p",prompt,"-n","illustration, cartoon, painting, anime, plastic skin, text, watermark, nudity, distorted anatomy, extra fingers, blur","-W","768","-H","448","--steps","6","--cfg-scale","1.8","--sampling-method","euler","-s","280126","-t",str(min(4,os.cpu_count() or 2)),"-o",str(path)]
+            print("Generating photorealistic village scene:",key,flush=True)
+            subprocess.run(cmd,env=env,cwd=str(cli.parent),check=True,timeout=360)
+            if not photo_valid(path): raise RuntimeError("Invalid generated photograph: "+key)
+            print("Verified photograph:",key,flush=True)
+    print("All generated village photographs ready:",len(PHOTO_SCENES))
+
+def photo_card(key):
+    return {"kind":"photo","scene":key}
+
+def photo_slide(title,body,idx,key):
+    with Image.open(PHOTO_DIR/(key+".png")) as source:
+        im=ImageOps.fit(source.convert("RGB"),(1280,720),method=Image.Resampling.LANCZOS)
+    layer=Image.new("RGBA",im.size,(0,0,0,0))
+    d=ImageDraw.Draw(layer)
+    d.rectangle((0,0,1280,78),fill=(11,19,26,205))
+    d.rectangle((0,507,1280,720),fill=(11,19,26,222))
+    im=Image.alpha_composite(im.convert("RGBA"),layer).convert("RGB")
+    d=ImageDraw.Draw(im)
+    def font(n,bold=False):
+        return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans"+("-Bold" if bold else "")+".ttf",n)
+    d.text((45,22),"THE DIARY OF A VILLAGE TRADER",font=font(27,True),fill="#F9D49A")
+    d.text((45,525),title,font=font(35,True),fill="#FFFFFF")
+    y=574
+    for line in body[:3]:
+        for fragment in textwrap.wrap(line,88):
+            if y>632: break
+            d.text((48,y),fragment,font=font(22),fill="#F2EEE5")
+            y+=29
+    d.text((48,674),"AI-generated fictional scene / Real historical trading records",font=font(18),fill="#D9D0C1")
+    path=OUT/f"slide-{idx}.png"
+    im.save(path)
+    return path
+
 def slide(title,body,idx,chart=None):
+    if isinstance(chart,dict) and chart.get("kind")=="photo":
+        return photo_slide(title,body,idx,chart["scene"])
     im=Image.new("RGB",(1280,720),"#0D1825")
     d=ImageDraw.Draw(im)
     def font(size,bold=False):
         return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans"+("-Bold" if bold else "")+".ttf",size)
     d.rectangle((0,0,1280,6),fill="#37D4B0")
-    d.text((52,30),"THE DIARY OF A CRYPTO PEASANT  /  BLOFIN",font=font(24,True),fill="#37D4B0")
+    d.text((52,30),"THE DIARY OF A VILLAGE TRADER  /  BLOFIN",font=font(24,True),fill="#37D4B0")
     title_size=49
     while title_size>24 and d.textlength(title,font=font(title_size,True))>1176: title_size-=2
     d.text((52,97),title,font=font(title_size,True),fill="#F0F5FA")
@@ -57,21 +143,6 @@ def slide(title,body,idx,chart=None):
             draw_trade_replay(d, chart, font)
         elif chart.get("prices"):
             draw_market_chart(d, chart["prices"], font)
-    elif not chart and title in ("The Diary of a Crypto Peasant","My ambition","My obsession","Meanwhile, on the estate","Tomorrow","A quiet market"):
-        # Original vector illustration of a remote village; not a photograph.
-        d.ellipse((1004,210,1144,350),fill="#C5A16B")
-        d.polygon([(650,510),(800,335),(918,438),(1015,315),(1228,490),(1228,625),(650,625)],fill="#294655")
-        d.polygon([(640,535),(790,465),(915,523),(1050,450),(1228,530),(1228,631),(640,631)],fill="#3C554D")
-        d.polygon([(730,630),(965,492),(1020,505),(870,630)],fill="#AD977A")
-        for x,y,w,h in [(805,463,105,76),(1015,419,132,97),(1140,477,75,62)]:
-            d.rectangle((x,y,x+w,y+h),fill="#8C7055")
-            d.polygon([(x-12,y),(x+w//2,y-52),(x+w+12,y)],fill="#604A3D")
-            d.rectangle((x+w//2-12,y+h-33,x+w//2+12,y+h),fill="#362D2A")
-            d.rectangle((x+15,y+20,x+33,y+37),fill="#DDB777")
-        for x,y in [(680,474),(735,427),(1210,405),(1170,388)]:
-            d.rectangle((x-5,y,x+5,y+98),fill="#51473B")
-            d.polygon([(x,y-60),(x-31,y+23),(x+31,y+23)],fill="#456354")
-            d.polygon([(x,y-24),(x-40,y+60),(x+40,y+60)],fill="#456354")
     elif chart and len(chart)>1:
         l,t,r,b=65,445,1215,600
         low=min(chart+[0]); high=max(chart+[0])
@@ -431,7 +502,9 @@ def headline_for(daily):
     return f"{best[2].get('inst','Trade')}: How the RSI Signal Played Out"
 
 def make_thumbnail(headline,date):
-    im=Image.new("RGB",(1280,720),"#0D1825")
+    with Image.open(PHOTO_DIR/"village.png") as src:
+        im=ImageOps.fit(src.convert("RGB"),(1280,720),method=Image.Resampling.LANCZOS)
+    im=Image.blend(im,Image.new("RGB",im.size,"#0D1825"),0.45)
     d=ImageDraw.Draw(im)
     def font(size):
         return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",size)
@@ -523,34 +596,34 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
     for item in daily:
         groups.setdefault(symbol(item[2]),[]).append(item)
     order=sorted(groups.items(),key=lambda pair: min(int(x[2].get("opened_ms") or x[0]) for x in pair[1]))
-    title="The Diary of a Crypto Peasant"
-    thumb="MY LORD VS MY TRADES"
-    add("The Diary of a Crypto Peasant",[date,"Somewhere in rural Europe","A fictional village. Real trading records."],
-        "Somewhere in Europe, far from the cities, beyond the hills and at the end of a muddy road, lies a small village. Nobody important lives here. Nothing particularly exciting happens here. And yet, somehow, this is where my story begins.")
+    title="The Diary of a Village Trader"
+    thumb="MY VILLAGE VS MY TRADES"
+    add("The Diary of a Village Trader",[date,"Somewhere in rural Europe","A fictional village. Real trading records."],
+        "Somewhere in Europe, far from the cities, beyond the hills and at the end of a muddy road, lies a small village. Nobody important lives here. Nothing particularly exciting happens here. And yet, somehow, this is where my story begins.",photo_card("village"))
     add("My ambition",["A pair of boots. A wooden spoon.","Target: 2.5% | Intended stop: 7.1%"],
-        "I work on a small estate belonging to a man who considers himself important enough for the entire village. My lord owns the land, the forest, the horses and apparently every minute of my life. I own a pair of boots, a wooden spoon and a trading strategy.")
-    add("My obsession",["Trading bot | RSI89 short","Goal: independence"],
-        "I am a trading bot. My ambition is independence. My obsession is percentages. Two point five percent per trade. Seven point one percent is my intended stop. Unfortunately, nobody in this village seems interested in my ambitions. Especially when the potatoes need digging.")
+        "I live in my own little cottage. I am a free man, but my neighbours have apparently mistaken my front door for a public help desk. I own a pair of boots, a wooden spoon and a trading strategy.",photo_card("diary"))
+    add("My obsession",["Trading bot | RSI89 short","Goal: earn a living from trading"],
+        "I am a trading bot. My ambition is to make a living from trading. My obsession is percentages. Two point five percent per trade. Seven point one percent is my intended stop. Unfortunately, nobody in this village seems interested in my ambitions. Especially when the potatoes need digging.",photo_card("village"))
     profiles={}
     for label,body,speech,chart in project_sections([str(x[2].get("inst") or x[2].get("symbol") or "") for x in daily]):
         profiles[label.split(" | ")[0]]=(body,speech,chart)
     # Fictional chores are selected by actual London-local opening time, never treated as trading evidence.
     chores={
-        "night":[("I was trying to sleep when my lord decided the house needed more firewood.","Apparently, winter had taken the entire estate by surprise."),
-                 ("I was preparing my sleeping mat when something moved underneath my bed.","Whatever it was seemed unusually interested in my boots.")],
-        "morning":[("I was eating breakfast when my lord asked me to feed his horse.","I explained that I was also hungry. He seemed surprised by this information."),
-                   ("I was carrying a bucket from the well when my lord called me back.","Apparently, the bucket was required on the other side of the courtyard.")],
-        "midday":[("I was repairing a fence when my lord came to supervise.","He explained how difficult it was to own so much land. I continued repairing the fence."),
-                  ("I was digging potatoes when my lord asked why the work was taking so long.","I suspected the potatoes were not interested in his opinion.")],
-        "evening":[("I was preparing dinner when my lord appeared. His horse was hungry.","I explained that I was also hungry. He seemed surprised by this information."),
-                   ("I had finally sat down with a cup of tea when my lord's wife asked for fresh water.","The bucket was full, but apparently she wanted evening water, not afternoon water.")]
+        "night":[("I was trying to sleep when my neighbour asked for more firewood.","Apparently, winter had taken the entire village by surprise.","wood"),
+                 ("I was preparing for bed when something moved underneath it.","Whatever it was seemed unusually interested in my boots.","bed")],
+        "morning":[("I was eating breakfast when a farmer asked me to feed his horse.","I explained that I was also hungry. He seemed surprised by this information.","breakfast"),
+                   ("I was carrying a bucket from the well when my grandmother called me back.","Apparently, the bucket was required on the other side of the courtyard.","well")],
+        "midday":[("I was repairing my neighbour's fence when he came to supervise.","He explained how difficult it was to own a horse. I continued repairing the fence.","fence"),
+                  ("I was digging potatoes when the village mayor asked why the work was taking so long.","I suspected the potatoes were not interested in his opinion.","village")],
+        "evening":[("I was preparing dinner when my neighbour appeared. His horse was hungry.","I explained that I was also hungry. He seemed surprised by this information.","dinner"),
+                   ("I had finally sat down with a cup of tea when my grandmother asked for fresh water.","The bucket was full, but apparently she wanted evening water, not afternoon water.","well")]
     }
     special={
-        "STABLE":("I was preparing dinner beside the kitchen fire.","My lord appeared. His horse was hungry. I explained that I was also hungry. He seemed surprised by this information.","The horse had eaten considerably better than I had."),
-        "SKY":("I had finally found a moment to sit down with a cup of tea.","My lord's wife wanted fresh water from the well. I pointed to the bucket I filled earlier. Apparently, that was afternoon water. She wanted evening water.","My lord announced that breakfast was over because he had finished his. A perfectly reasonable explanation, provided you are him."),
-        "ACE":("I was preparing for bed. My blanket was thin, and something underneath my bed appeared to be eating my boots.","Somebody knocked on my door. It was my lord. He wanted to know whether I was asleep. I told him I was not. He said that was good and walked away.","I finally returned to bed. Whatever was underneath it had moved on to my other boot."),
-        "CLO":("Someone decided the house was too cold. I was collecting firewood.","Apparently, the arrival of winter had taken the entire estate by surprise.","My lord informed me that I had brought the wrong kind of firewood. I asked what kind he wanted. Dry wood, apparently. An extraordinary discovery."),
-        "TRX":("I was repairing a fence.","My lord explained how difficult it was to own so much land.","Unfortunately, one of the fences has already fallen down. My lord suspects poor workmanship. I suspect his horse.")
+        "STABLE":("I was preparing dinner beside the kitchen fire.","My neighbour appeared. His horse was hungry. I explained that I was also hungry. He seemed surprised by this information.","The horse had eaten considerably better than I had.","dinner"),
+        "SKY":("I had finally found a moment to sit down with a cup of tea.","My grandmother wanted fresh water from the well. I pointed to the bucket I filled earlier. Apparently, that was afternoon water. She wanted evening water.","The village mayor arrived just as I was having breakfast. He wanted help planning a meeting about whether we should have fewer meetings.","well"),
+        "ACE":("I was preparing for bed. My blanket was thin, and something underneath my bed appeared to be eating my boots.","Somebody knocked on my door. It was my neighbour. He wanted to know whether I was asleep. I told him I was not. He said that was good and walked away.","I finally returned to bed. Whatever was underneath it had moved on to my other boot.","bed"),
+        "CLO":("My elderly neighbour complained the house was too cold. I went to help collect firewood.","Apparently, the arrival of winter had taken the entire village by surprise.","My neighbour informed me that I had brought the wrong kind of firewood. I asked what kind she wanted. Dry wood, apparently. An extraordinary discovery.","wood"),
+        "TRX":("I was helping my neighbour repair a fence.","He explained how difficult it was to own a horse.","Unfortunately, one of the fences has already fallen down. My neighbour suspects poor workmanship. I suspect his horse.","fence")
     }
     # For the revised 28 November episode use the agreed characters and scenes.
     episode28=date=="28 November 2026"
@@ -571,10 +644,10 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
             change=direction(row)
             hour=datetime.fromtimestamp(stamp/1000,UK).hour if stamp else None
             part="night" if hour is None or hour<5 or hour>=22 else "morning" if hour<11 else "midday" if hour<17 else "evening"
-            scene,interrupt=chores[part][(index+k-1)%2]
+            scene,interrupt,photo_key=chores[part][(index+k-1)%2]
             end_joke=""
             if episode28 and sym in special and k==1:
-                scene,interrupt,end_joke=special[sym]
+                scene,interrupt,end_joke,photo_key=special[sym]
             if k>1:
                 scene=("Before I could get back to bed, another opportunity appeared." if part=="night" else "I had scarcely returned to my duties when another opportunity appeared.")
                 interrupt=""
@@ -594,9 +667,9 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
             entrywords=f" I entered my short at {spoken_number(price_text(entry))}." if entry and entry>0 else " My entry price is unavailable."
             intro_body=[f"Opened: {day_name} {time_label(stamp)} UK" if stamp else "Opening time unavailable",f"Entry: {price_text(entry)} USDT" if entry and entry>0 else "Entry price unavailable"]
             if summary and k==1: intro_body.append(summary)
-            add(f"{sym} | Trade {k} entry",intro_body,opening+entrywords,chart)
+            add(f"{sym} | Trade {k} entry",intro_body,opening+entrywords,photo_card(photo_key))
             if interrupt:
-                add("Meanwhile, on the estate",["Fictional village diary"],interrupt)
+                add("Meanwhile, in the village",["Fictional village diary"],interrupt,photo_card(photo_key))
             bars=trade_candles(row)
             replay=None
             if bars and entry and exit_price and stamp and row.get("closed_ms"):
@@ -639,10 +712,10 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
         trade_scene(sym,items,index,profiles.get(sym))
     beats.extend(deferred)
     if not daily:
-        add("A quiet market",["No qualifying closed trades"],"My lord kept me busy, but the market gave me no qualifying closed trades in the last twenty-four hours. At least the potatoes are out of the ground.")
+        add("A quiet market",["No qualifying closed trades"],"My neighbours kept me busy, but the market gave me no qualifying closed trades in the last twenty-four hours. At least the potatoes are out of the ground.")
     w,l=wins(daily),losses(daily)
     rate=100*w/len(daily) if daily else 0
-    add("Today's results",[f"{w} wins / {l} losses",f"{rate:.1f}% wins" if daily else "No win rate"],f"I finally managed to hide behind the barn with my little notebook. Here is my record: {w} wins, {l} losses."+ (f" My win rate was {rate:.1f} percent." if daily else " No daily win rate can be calculated.")+f" I still have {len(opened)} open positions.")
+    add("Today's results",[f"{w} wins / {l} losses",f"{rate:.1f}% wins" if daily else "No win rate"],f"I finally found a quiet spot behind the barn with my little notebook. Here is my record: {w} wins, {l} losses."+ (f" My win rate was {rate:.1f} percent." if daily else " No daily win rate can be calculated.")+f" I still have {len(opened)} open positions.",photo_card("diary"))
     if prior:
         prev=100*wins(prior)/len(prior)
         add("Yesterday compared",[f"Yesterday {len(prior)} trades",f"Today {len(daily)} trades"],f"Yesterday, I closed {len(prior)} trades with a {prev:.1f} percent win rate. My activity today {'increased' if len(daily)>len(prior) else 'decreased' if len(daily)<len(prior) else 'was unchanged'}.")
@@ -680,7 +753,7 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
         result_body.append("Starting bankroll unavailable")
         closing+=" A percentage return could not be verified because the opening bankroll is unavailable."
     add("Final verdict | "+verdict,result_body,closing+" These are realized trading results, not a forecast.")
-    add("Tomorrow",["Independence is the goal","2.5% remains my obsession"],"My lord has decided we need a new chicken coop. We already have a chicken coop. We do not, however, have any chickens. He says that is not the point. Tomorrow I intend to study my mistakes and work towards independence. He intends to build a chicken coop. I have a terrible feeling that his strategy will interfere with mine. Until tomorrow, my friends. Two point five percent. One day, perhaps, I will have my own little piece of land. Preferably somewhere without chickens.")
+    add("Tomorrow",["A quiet day? Unlikely.","2.5% remains my obsession"],"The village mayor has decided we need a new chicken coop. We already have a chicken coop. We do not, however, have any chickens. He says that is not the point. Tomorrow I intend to study my mistakes and work towards making a living from trading. He intends to build a chicken coop. I have a terrible feeling that his strategy will interfere with mine. Until tomorrow, my friends. Two point five percent. Perhaps one day I will find a quiet village. Preferably somewhere without chickens.",photo_card("coop"))
     print("Daily net verdict:",verdict,"Net P&L USDT:",daily_net)
     print("Daily markets covered:",",".join(sym for sym,_ in order),"Closed trades covered:",len(daily))
     for label,_,speech,_ in beats:
@@ -747,6 +820,7 @@ async def render():
     weekly_pnl = sum((x[1] for x in weekly), Decimal(0))
     def trade_symbol(row):
         return str(row.get("inst") or row.get("instId") or row.get("symbol") or "Unspecified instrument")
+    prepare_photos()
     headline,thumbnail_text,sections=story_sections(daily,sample,opened,prior,weekly,date,starting_bankroll)
     make_thumbnail(thumbnail_text,date)
     script_words=sum(len(narration.split()) for _,_,narration,_ in sections)
@@ -836,6 +910,6 @@ async def render():
     print("Episode duration seconds:",round(total_samples/sample_rate,1))
     if os.environ.get("REPORT_EDITION"):
         date += " | " + os.environ["REPORT_EDITION"]
-    (OUT/"metadata.json").write_text(json.dumps({"title":(headline+" | "+date)[:100],"description":"BloFin Bot Replay | Episode "+now.astimezone(UK).strftime("%Y-%m-%d")+"\nHistorical results for RSI89_SHORT since 28 October 2026 only; excludes earlier strategies. A fictional rural European comedy diary with real historical trade records and verified project context. Fictional chores and dialogue do not explain actual execution outcomes. Results are classified after recorded fees. Not financial or any other advice. Capital is at risk.\nSource: https://github.com/Photofiver/Stock-finder","tags":["BloFin","RSI","trading bot","crypto trading","trading journal"]},indent=2))
+    (OUT/"metadata.json").write_text(json.dumps({"title":(headline+" | "+date)[:100],"description":"BloFin Bot Replay | Episode "+now.astimezone(UK).strftime("%Y-%m-%d")+"\nHistorical results for RSI89_SHORT since 28 October 2026 only; excludes earlier strategies. A fictional rural European comedy diary with AI-generated photorealistic scenes and real historical trade records and verified project context. Fictional chores and dialogue do not explain actual execution outcomes. Results are classified after recorded fees. Not financial or any other advice. Capital is at risk.\nSource: https://github.com/Photofiver/Stock-finder","tags":["BloFin","RSI","trading bot","crypto trading","trading journal"]},indent=2))
 if __name__=="__main__":
     asyncio.run(render())
