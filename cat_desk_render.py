@@ -35,56 +35,17 @@ def pnl_text(n):
     return ("Net loss: "+money(abs(n))) if n<0 else ("Net profit: "+money(n))
 PHOTO_DIR=Path("village_photos")
 # Fixed, freely licensed real photographs used as illustrative cutaways.
-PHOTO_SCENES={
-    "cat":("Cat Sleeping on Keyboard.jpg","Panini!","CC0 1.0"),
-    "diary":("Leather notebook (Unsplash).jpg","Kelly Jean","CC0 1.0")
-}
-def photo_valid(path):
-    try:
-        with Image.open(path) as im:
-            im.load()
-            return im.width>=400 and im.height>=300
-    except (OSError,ValueError):
-        return False
-
 def photo_credits():
-    return "\n".join(f"{key}: {author}, {license_name}, cropped for video. https://commons.wikimedia.org/wiki/File:{quote(filename.replace(' ','_'),safe='')}"+
-        (" https://creativecommons.org/licenses/by-sa/3.0/ (adapted image under same license)" if license_name=="CC BY-SA 3.0" else "") for key,(filename,author,license_name) in PHOTO_SCENES.items())
+    return "Illustrations generated for this episode. The trading records and charts are historical."
 
 def prepare_photos():
-    import hashlib
-    from concurrent.futures import ThreadPoolExecutor
     PHOTO_DIR.mkdir(exist_ok=True)
-    def obtain(pair):
-        key,(filename,author,license_name)=pair
-        path=PHOTO_DIR/(key+".png")
-        if photo_valid(path):
-            print("Verified cached photograph:",key,flush=True)
-            return
-        name=filename.replace(" ","_")
-        h=hashlib.md5(name.encode("utf-8")).hexdigest()
-        encoded=quote(name,safe="")
-        root=f"https://upload.wikimedia.org/wikipedia/commons/{h[0]}/{h[:2]}/{encoded}"
-        thumb=f"https://upload.wikimedia.org/wikipedia/commons/thumb/{h[0]}/{h[:2]}/{encoded}/960px-{encoded}"
-        for url in (root,thumb,"https://commons.wikimedia.org/wiki/Special:FilePath/"+encoded):
-            try:
-                req=Request(url,headers={"User-Agent":"VillageTraderJournal/1.0 (https://github.com/Photofiver/Stock-finder)"})
-                with urlopen(req,timeout=12) as response:
-                    raw=response.read(32*1024*1024)
-                from io import BytesIO
-                with Image.open(BytesIO(raw)) as src:
-                    im=src.convert("RGB")
-                    im.thumbnail((1600,1200),Image.Resampling.LANCZOS)
-                    im.save(path)
-                if photo_valid(path):
-                    print("Verified licensed photograph:",key,filename,flush=True)
-                    return
-            except (OSError,ValueError) as err:
-                print("Photograph download retry:",key,str(err),flush=True)
-        raise RuntimeError("Could not retrieve licensed photograph: "+key)
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        list(pool.map(obtain,PHOTO_SCENES.items()))
-    print("All licensed village photographs ready:",len(PHOTO_SCENES),flush=True)
+    with Image.open("cat_desk_scenes.jpg") as sheet:
+        for index in range(9):
+            col, row = index % 3, index // 3
+            w, h = sheet.size
+            box = (round(col*w/3), round(row*h/3), round((col+1)*w/3), round((row+1)*h/3))
+            sheet.crop(box).save(PHOTO_DIR/f"cat{index}.png")
 
 def photo_card(key):
     return {"kind":"photo","scene":key}
@@ -108,7 +69,7 @@ def photo_slide(title,body,idx,key):
             if y>632: break
             d.text((48,y),fragment,font=font(22),fill="#F2EEE5")
             y+=29
-    d.text((48,674),"Illustrative photograph / Real historical trading records",font=font(18),fill="#D9D0C1")
+    d.text((48,674),"Illustrated cat diary / Real historical trading records",font=font(18),fill="#D9D0C1")
     path=OUT/f"slide-{idx}.png"
     im.save(path)
     return path
@@ -498,7 +459,7 @@ def headline_for(daily):
     return f"{best[2].get('inst','Trade')}: How the RSI Signal Played Out"
 
 def make_thumbnail(headline,date):
-    with Image.open(PHOTO_DIR/"cat.png") as src:
+    with Image.open(PHOTO_DIR/"cat0.png") as src:
         im=ImageOps.fit(src.convert("RGB"),(1280,720),method=Image.Resampling.LANCZOS)
     im=Image.blend(im,Image.new("RGB",im.size,"#0D1825"),0.45)
     d=ImageDraw.Draw(im)
@@ -594,17 +555,20 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
     order=sorted(groups.items(),key=lambda pair: min(int(x[2].get("opened_ms") or x[0]) for x in pair[1]))
     title="My Cat Owns the Trading Desk"
     thumb="I BOUGHT HIM HIS OWN KEYBOARD"
-    add(title,[date,"Two keyboards. One cat.","Historical trades | Not financial advice."],"I bought a second keyboard so my cat could have the first. He now sleeps on both. This is a trading diary, not financial advice. While he was asleep, the bot closed seven trades. Here is the first.",photo_card("cat"))
+    add(title,[date,"Two keyboards. One cat.","Historical trades | Not financial advice."],"I bought a second keyboard so my cat could have the first. He now sleeps on both. This is a trading diary, not financial advice. His name is Miso. Seven trades closed while we negotiated the seating arrangements.",photo_card("cat0"))
     profiles={}
     for label,body,speech,chart in project_sections([str(x[2].get("inst") or x[2].get("symbol") or "") for x in daily]):
         profiles[label.split(" | ")[0]]=(body,speech,chart)
-    desk_scenes={
-        "STABLE": "I was reaching for my notebook",
-        "SKY": "I was trying to read the screen over one furry ear",
-        "ACE": "I had moved my notes to the edge of the desk",
-        "CLO": "I was watching the alerts on my phone",
-        "TRX": "I finally had a clear view of the chart"
-    }
+    cat_story=iter([
+        ("The space bar", "The first alert woke Miso. He stood up, turned around twice, and lay down again. On my screen, the cursor started moving to the right. I lifted his white paw off the space bar. The cursor stopped. He put the paw back. We did that three times before I unplugged the keyboard."),
+        ("One empty box", "The spare keyboard came in a cardboard box. I put it on the desk. Miso watched me fold the little flaps down. He watched me add a cushion. I turned away to check the next chart. Behind me came the tiny, unmistakable sound of cardboard being bitten."),
+        ("The inspection", "He had made two neat tooth marks in the box, exactly an inch apart. Then he climbed in headfirst. For the first time that day I could see every key. I moved the mouse very slowly. Two ears appeared over the rim."),
+        ("The pencil", "I wrote the entry price down in pencil. A white paw came over the edge of the box and took the pencil out of my hand. I could hear it rolling around in there. When I looked inside, Miso was sitting on it."),
+        ("The cardigan", "I needed that pencil back. I put my blue cardigan beside the notebook. Miso stepped out of the box and kneaded one sleeve, then the other. I got my pencil. He got the cardigan. I spent the rest of the session a little colder."),
+        ("The phone", "The phone buzzed against the desk. Miso opened one eye. I moved the phone onto a folded cloth so the next alert would be quiet. He reached out, pulled the cloth closer, and tucked his chin on the corner. Now I had to lean over him to read it."),
+        ("The last page", "One paw was resting on my notebook. I slid the page out a finger's width at a time. Miso kept his eyes shut right until I reached the last line. Then he opened both of them and put his other paw on the page.")
+    ])
+    desk_scenes={symbol:"I checked my trading screen" for symbol in groups}
     # For the revised 28 November episode use the agreed characters and scenes.
     episode28=date=="28 November 2026"
     if episode28:
@@ -625,6 +589,9 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
             hour=datetime.fromtimestamp(stamp/1000,UK).hour if stamp else None
             part="night" if hour is None or hour<5 or hour>=22 else "morning" if hour<11 else "midday" if hour<17 else "evening"
             scene=desk_scenes[sym]+"." if k==1 else "I checked the next signal."
+            cat_title,cat_line=next(cat_story)
+            cat_index=["The space bar","One empty box","The inspection","The pencil","The cardigan","The phone","The last page"].index(cat_title)+1
+            add(cat_title,[],cat_line,photo_card(f"cat{cat_index}"))
             clock=spoken_clock(stamp) if stamp else "an unrecorded time"
             day_name=datetime.fromtimestamp(stamp/1000,UK).strftime("%A") if stamp else ""
             opening=f"On {day_name}, at {clock}, {scene[0].lower()+scene[1:]}" if stamp else scene
@@ -642,8 +609,6 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
             intro_body=[f"Opened: {day_name} {time_label(stamp)} UK" if stamp else "Opening time unavailable",f"Entry: {price_text(entry)} USDT" if entry and entry>0 else "Entry price unavailable"]
             if summary and k==1: intro_body.append(summary)
             add(f"{sym} | Trade {k} entry",intro_body,opening+entrywords,market_chart if prices else None)
-            if sym=="ACE" and k==1:
-                add("The desk arrangement",["The space bar is occupied."],"An alert went off. One ear turned towards the screen. The rest of him stayed exactly where it was.",photo_card("cat"))
             bars=trade_candles(row)
             replay=None
             if bars and entry and exit_price and stamp and row.get("closed_ms"):
@@ -689,7 +654,7 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
         add("A quiet market",["No qualifying closed trades"],"There were no qualifying closed trades in the last twenty-four hours.")
     w,l=wins(daily),losses(daily)
     rate=100*w/len(daily) if daily else 0
-    add("Today's results",[f"{w} wins / {l} losses",f"{rate:.1f}% wins" if daily else "No win rate"],f"I slid my notebook out from under one paw. Here is my record: {w} wins, {l} losses."+ (f" My win rate was {rate:.1f} percent." if daily else " No daily win rate can be calculated.")+f" I still have {len(opened)} open positions.",photo_card("diary"))
+    add("Today's results",[f"{w} wins / {l} losses",f"{rate:.1f}% wins" if daily else "No win rate"],f"I slid my notebook out from under one paw. Here is my record: {w} wins, {l} losses."+ (f" My win rate was {rate:.1f} percent." if daily else " No daily win rate can be calculated.")+f" I still have {len(opened)} open positions.",photo_card("cat7"))
     if prior:
         prev=100*wins(prior)/len(prior)
         add("Yesterday compared",[f"Yesterday {len(prior)} trades",f"Today {len(daily)} trades"],f"Yesterday, I closed {len(prior)} trades with a {prev:.1f} percent win rate. My activity today {'increased' if len(daily)>len(prior) else 'decreased' if len(daily)<len(prior) else 'was unchanged'}.")
@@ -727,7 +692,7 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
         result_body.append("Starting bankroll unavailable")
         closing+=" A percentage return could not be verified because the opening bankroll is unavailable."
     add("Final verdict | "+verdict,result_body,closing+" These are realized trading results, not a forecast.")
-    add("Clocking off",["Both keyboards are occupied."],"I closed my notebook. He stretched, stepped off both keyboards, and curled up on the notebook. See you tomorrow.",photo_card("cat"))
+    add("Clocking off",["Both keyboards are finally free."],"I gave up and opened the notebook flat. Miso settled down across both pages, nose tucked under his white paw. Both keyboards were finally free. I sat there with my fingers over the keys for a moment. The one thing I needed now was my notebook.",photo_card("cat8"))
     print("Daily net verdict:",verdict,"Net P&L USDT:",daily_net)
     print("Daily markets covered:",",".join(sym for sym,_ in order),"Closed trades covered:",len(daily))
     for label,_,speech,_ in beats:
@@ -885,7 +850,7 @@ async def render():
     print("Episode duration seconds:",round(total_samples/sample_rate,1))
     if os.environ.get("REPORT_EDITION"):
         date += " | " + os.environ["REPORT_EDITION"]
-    (OUT/"metadata.json").write_text(json.dumps({"title":(headline+" | "+date)[:100],"description":"BloFin Bot Replay | Episode "+now.astimezone(UK).strftime("%Y-%m-%d")+"\nHistorical results for RSI89_SHORT since 28 October 2026 only; excludes earlier strategies. A fictional trading desk comedy about a cat with illustrative real photographs and real historical trade records and verified project context. Fictional desk scenes and dialogue do not explain actual execution outcomes. Results are classified after recorded fees. Not financial or any other advice. Capital is at risk.\nSource: https://github.com/Photofiver/Stock-finder\n\nPhoto credits (illustrations, not the actual fictional character):\n"+photo_credits(),"tags":["BloFin","RSI","trading bot","crypto trading","trading journal"]},indent=2))
+    (OUT/"metadata.json").write_text(json.dumps({"title":(headline+" | "+date)[:100],"description":"BloFin Bot Replay | Episode "+now.astimezone(UK).strftime("%Y-%m-%d")+"\nHistorical results for RSI89_SHORT since 28 October 2026 only; excludes earlier strategies. A fictional trading desk comedy about a cat with original AI-generated cat scenes and real historical trade records and verified project context. Fictional desk scenes and dialogue do not explain actual execution outcomes. Results are classified after recorded fees. Not financial or any other advice. Capital is at risk.\nSource: https://github.com/Photofiver/Stock-finder\n\nVisual credits:\n"+photo_credits(),"tags":["BloFin","RSI","trading bot","crypto trading","trading journal"]},indent=2))
 if __name__=="__main__":
     import sys
     if "--photos-only" in sys.argv:
