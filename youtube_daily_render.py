@@ -34,61 +34,62 @@ def money(n):
 def pnl_text(n):
     return ("Net loss: "+money(abs(n))) if n<0 else ("Net profit: "+money(n))
 PHOTO_DIR=Path("village_photos")
+# Fixed, freely licensed real photographs used as illustrative cutaways.
 PHOTO_SCENES={
-    "village":"wide environmental portrait of a muddy rural European village with timber cottages, distant green hills, wooden fences, a dirt road and a small farmhouse, late autumn, young village man in foreground",
-    "dinner":"rustic wooden cottage kitchen at dusk, man with a bowl of soup, horse looking in through an open stable door, warm firelight",
-    "well":"man carrying a wooden bucket beside a stone well, old woman with a headscarf in background, blue evening light, rural cottage",
-    "bed":"man in his small wooden bedroom by candlelight, sitting on a simple bed, old leather boots and a mischievous cat under the bed, nighttime",
-    "wood":"man carrying a bundle of firewood in a frosty village courtyard, dark blue predawn light, visible breath, wooden cottages",
-    "fence":"man repairing a broken wooden fence with hand tools, a brown horse behind the fence, autumn daylight, muddy rural farm",
-    "breakfast":"man sitting at a rustic wooden table eating breakfast, cup of tea and bread, soft early morning light through cottage window",
-    "diary":"man sitting beside a weathered wooden barn writing in a leather notebook, quiet afternoon, rural landscape",
-    "coop":"man staring with a weary amused expression at a half-built empty wooden chicken coop, village neighbour in background, garden tools, autumn afternoon"
+    "village":("Biłgoraj, Zagroda Sitarska.jpg","K. / VonGoethee","CC0 1.0"),
+    "dinner":("Breakfast on a table (Unsplash).jpg","Unsplash contributor","CC0 1.0"),
+    "well":("Studnia Lublin Skansen.jpg","Olek Remesz","CC BY-SA 3.0"),
+    "bed":("Skansen PeasantHutRoom002.JPG","Silgrin4D","CC BY-SA 3.0"),
+    "wood":("Chopped wood.jpg","Parantaja","Public domain"),
+    "fence":("Horse and Fence (Unsplash).jpg","Chance Anderson","CC0 1.0"),
+    "breakfast":("Breakfast is served (Unsplash).jpg","Unsplash contributor","CC0 1.0"),
+    "diary":("Leather notebook (Unsplash).jpg","Unsplash contributor","CC0 1.0"),
+    "coop":("Chicken Coop (Unsplash).jpg","Paulo Morales","CC0 1.0")
 }
 def photo_valid(path):
     try:
         with Image.open(path) as im:
-            return im.width>=512 and im.height>=384 and im.mode in ("RGB","RGBA") and im.convert("RGB").getextrema()!=((0,0),(0,0),(0,0))
+            im.load()
+            return im.width>=400 and im.height>=300
     except (OSError,ValueError):
         return False
 
+def photo_credits():
+    return "\n".join(f"{key}: {author}, {license_name}, cropped for video. https://commons.wikimedia.org/wiki/File:{quote(filename.replace(' ','_'),safe='')}"+
+        (" https://creativecommons.org/licenses/by-sa/3.0/ (adapted image under same license)" if license_name=="CC BY-SA 3.0" else "") for key,(filename,author,license_name) in PHOTO_SCENES.items())
+
 def prepare_photos():
-    # Generate original fictional images locally on the Actions runner, not via a paid API.
+    import hashlib
+    from concurrent.futures import ThreadPoolExecutor
     PHOTO_DIR.mkdir(exist_ok=True)
-    pending=[key for key in PHOTO_SCENES if not photo_valid(PHOTO_DIR/(key+".png"))]
-    if not pending:
-        print("All village photographs verified from cache:",len(PHOTO_SCENES))
-        return
-    import tempfile, zipfile, stat
-    with tempfile.TemporaryDirectory(prefix="village-photo-") as td:
-        work=Path(td)
-        archive=work/"engine.zip"
-        engine_url="https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1001-50a64f0/sd-master-50a64f0-bin-Linux-Ubuntu-24.04-x86_64.zip"
-        model_url="https://huggingface.co/second-state/Realistic_Vision_V6.0_B1-GGUF/resolve/main/realisticVisionV60B1_v51HyperVAE-Q5_0.gguf"
-        for url,target in ((engine_url,archive),(model_url,work/"model.gguf")):
-            subprocess.run(["curl","--fail","--location","--retry","3","--connect-timeout","30","--max-time","900","-o",str(target),url],check=True)
-        with zipfile.ZipFile(archive) as z:
-            for name in z.namelist():
-                if not (work/name).resolve().is_relative_to(work.resolve()):
-                    raise RuntimeError("Unexpected engine archive path")
-            z.extractall(work)
-        cli=next(work.rglob("sd-cli"),None)
-        if cli is None: raise RuntimeError("Photo generation engine executable missing")
-        cli.chmod(cli.stat().st_mode|stat.S_IXUSR)
-        env=dict(os.environ,LD_LIBRARY_PATH=str(cli.parent)+":"+os.environ.get("LD_LIBRARY_PATH",""))
-        help_result=subprocess.run([str(cli),"--help"],env=env,capture_output=True,text=True)
-        help_text=help_result.stdout+help_result.stderr
-        print("Photo engine command-line inspected")
-        common="photorealistic cinematic movie still, natural realistic skin texture, 35mm documentary photography, young adult male European villager, messy brown hair, short stubble, beige linen shirt, brown wool vest, muddy boots, fully clothed, rustic historical European village, natural light, realistic anatomy, detailed environment"
-        for key in pending:
-            path=(PHOTO_DIR/(key+".png")).resolve()
-            prompt=common+", "+PHOTO_SCENES[key]
-            cmd=[str(cli),"-m",str(work/"model.gguf"),"-p",prompt,"-n","illustration, cartoon, painting, anime, plastic skin, text, watermark, nudity, distorted anatomy, extra fingers, blur","-W","768","-H","448","--steps","6","--cfg-scale","1.8","--sampling-method","euler","-s","280126","-t",str(min(4,os.cpu_count() or 2)),"-o",str(path)]
-            print("Generating photorealistic village scene:",key,flush=True)
-            subprocess.run(cmd,env=env,cwd=str(cli.parent),check=True,timeout=360)
-            if not photo_valid(path): raise RuntimeError("Invalid generated photograph: "+key)
-            print("Verified photograph:",key,flush=True)
-    print("All generated village photographs ready:",len(PHOTO_SCENES))
+    def obtain(pair):
+        key,(filename,author,license_name)=pair
+        path=PHOTO_DIR/(key+".png")
+        if photo_valid(path): return
+        name=filename.replace(" ","_")
+        h=hashlib.md5(name.encode("utf-8")).hexdigest()
+        encoded=quote(name,safe="")
+        root=f"https://upload.wikimedia.org/wikipedia/commons/{h[0]}/{h[:2]}/{encoded}"
+        thumb=f"https://upload.wikimedia.org/wikipedia/commons/thumb/{h[0]}/{h[:2]}/{encoded}/960px-{encoded}"
+        for url in (thumb,root):
+            try:
+                req=Request(url,headers={"User-Agent":"VillageTraderJournal/1.0 (https://github.com/Photofiver/Stock-finder)"})
+                with urlopen(req,timeout=25) as response:
+                    raw=response.read(32*1024*1024)
+                from io import BytesIO
+                with Image.open(BytesIO(raw)) as src:
+                    im=src.convert("RGB")
+                    im.thumbnail((1600,1200),Image.Resampling.LANCZOS)
+                    im.save(path)
+                if photo_valid(path):
+                    print("Verified licensed photograph:",key,filename,flush=True)
+                    return
+            except (OSError,ValueError) as err:
+                print("Photograph download retry:",key,type(err).__name__,flush=True)
+        raise RuntimeError("Could not retrieve licensed photograph: "+key)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(obtain,PHOTO_SCENES.items()))
+    print("All licensed village photographs ready:",len(PHOTO_SCENES),flush=True)
 
 def photo_card(key):
     return {"kind":"photo","scene":key}
@@ -112,7 +113,7 @@ def photo_slide(title,body,idx,key):
             if y>632: break
             d.text((48,y),fragment,font=font(22),fill="#F2EEE5")
             y+=29
-    d.text((48,674),"AI-generated fictional scene / Real historical trading records",font=font(18),fill="#D9D0C1")
+    d.text((48,674),"Illustrative photograph / Real historical trading records",font=font(18),fill="#D9D0C1")
     path=OUT/f"slide-{idx}.png"
     im.save(path)
     return path
@@ -910,6 +911,6 @@ async def render():
     print("Episode duration seconds:",round(total_samples/sample_rate,1))
     if os.environ.get("REPORT_EDITION"):
         date += " | " + os.environ["REPORT_EDITION"]
-    (OUT/"metadata.json").write_text(json.dumps({"title":(headline+" | "+date)[:100],"description":"BloFin Bot Replay | Episode "+now.astimezone(UK).strftime("%Y-%m-%d")+"\nHistorical results for RSI89_SHORT since 28 October 2026 only; excludes earlier strategies. A fictional rural European comedy diary with AI-generated photorealistic scenes and real historical trade records and verified project context. Fictional chores and dialogue do not explain actual execution outcomes. Results are classified after recorded fees. Not financial or any other advice. Capital is at risk.\nSource: https://github.com/Photofiver/Stock-finder","tags":["BloFin","RSI","trading bot","crypto trading","trading journal"]},indent=2))
+    (OUT/"metadata.json").write_text(json.dumps({"title":(headline+" | "+date)[:100],"description":"BloFin Bot Replay | Episode "+now.astimezone(UK).strftime("%Y-%m-%d")+"\nHistorical results for RSI89_SHORT since 28 October 2026 only; excludes earlier strategies. A fictional rural European comedy diary with illustrative real photographs and real historical trade records and verified project context. Fictional chores and dialogue do not explain actual execution outcomes. Results are classified after recorded fees. Not financial or any other advice. Capital is at risk.\nSource: https://github.com/Photofiver/Stock-finder\n\nPhoto credits (illustrations, not the actual fictional character):\n"+photo_credits(),"tags":["BloFin","RSI","trading bot","crypto trading","trading journal"]},indent=2))
 if __name__=="__main__":
     asyncio.run(render())

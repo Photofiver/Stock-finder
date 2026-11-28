@@ -21,7 +21,7 @@ def main():
     # Owner requested one revised edition of the already published 28 Nov episode.
     # On later dates the regular one-episode-per-day marker is unchanged.
     revision = now.strftime("%Y-%m-%d") == "2026-11-28"
-    marker = base_marker + (" | village trader photo edition" if revision else "")
+    marker = base_marker + (" | village trader licensed photo edition" if revision else "")
     meta = {} if check_only else json.loads((folder/"metadata.json").read_text())
     if not check_only:
         if not meta["description"].startswith(base_marker+"\n"):

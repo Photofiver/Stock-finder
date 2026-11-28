@@ -32,7 +32,7 @@ jobs:
          contains(github.event.workflow_run.created_at, 'T06:0') ||
          contains(github.event.workflow_run.created_at, 'T06:3'))))
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 35
     # Story-replay episodes use a date marker to avoid duplicate daily uploads.
     steps:
       - name: Read source and current state
@@ -66,12 +66,12 @@ jobs:
           /tmp/youtube-check/bin/pip install google-api-python-client google-auth
           /tmp/youtube-check/bin/python youtube_daily_upload.py --check-existing | tee /tmp/youtube-check.log
           grep '^REPORT_EXISTS=' /tmp/youtube-check.log | tr '[:upper:]' '[:lower:]' >> "$GITHUB_OUTPUT"
-      - name: Cache generated village photographs
+      - name: Cache licensed village photographs
         if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
         uses: actions/cache@v4
         with:
           path: village_photos
-          key: village-trader-photoreal-scenes-v1
+          key: village-trader-licensed-photos-v2
       - name: Render MP4 without publishing
         if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
         run: |
