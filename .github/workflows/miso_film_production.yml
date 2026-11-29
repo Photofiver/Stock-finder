@@ -26,6 +26,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Increase virtual memory and record limits
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 24G /mnt/miso-swapfile
+          sudo chmod 600 /mnt/miso-swapfile
+          sudo mkswap /mnt/miso-swapfile
+          sudo swapon /mnt/miso-swapfile
+          free -h
+          swapon --show
+          df -h . /mnt
       - name: Install real CPU video generator
         run: |
           set -euo pipefail
