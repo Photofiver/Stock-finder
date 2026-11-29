@@ -10,6 +10,9 @@ jobs:
   align:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - uses: actions/checkout@v4
         with:
           sparse-checkout: full-cat-script.json
@@ -25,7 +28,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 -m venv /tmp/align
+          python -m venv /tmp/align
           . /tmp/align/bin/activate
           pip -q install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
           pip -q install 'numpy<2' imageio-ffmpeg
