@@ -1,0 +1,73 @@
+name: Miso film production - opening scene
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/miso_film_production.yml'
+permissions:
+  contents: read
+concurrency:
+  group: miso-film-opening-production
+  cancel-in-progress: false
+jobs:
+  opening-scene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      PYTHONUNBUFFERED: '1'
+      PIP_NO_CACHE_DIR: '1'
+      OMP_NUM_THREADS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: cat_film
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install real CPU video generator
+        run: |
+          set -euo pipefail
+          git clone https://github.com/mkamranr/videogen.git "$RUNNER_TEMP/videogen-src"
+          git -C "$RUNNER_TEMP/videogen-src" checkout 04765404149844e6903284aae4267553844527e0
+          python -m venv "$RUNNER_TEMP/vgen"
+          source "$RUNNER_TEMP/vgen/bin/activate"
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install "$RUNNER_TEMP/videogen-src[cpu]"
+          videogen doctor
+          free -h
+          df -h .
+      - name: Render actual opening scene from Miso screenplay
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/vgen/bin/activate"
+          mkdir -p production
+          python - <<'PY'
+          import json
+          d=json.load(open('cat_film/miso_0843_shots.json'))
+          assert d['shots'][0]['id']==1
+          assert d['shots'][0]['narration']=="I bought a second keyboard so my cat could have the first."
+          json.dump(d['shots'][0], open('production/scene001.json','w'),ensure_ascii=False)
+          PY
+          /usr/bin/time -v timeout 150m videogen t2v "Live-action photorealistic film footage. Close view of a home cryptocurrency trading desk in natural morning light. A real ginger domestic cat named Miso, with exactly one white front paw, occupies a black computer keyboard. The adult trader's hands place a second black keyboard on the desk beside the first. Natural continuous realistic motion, realistic fur and hands, believable physical contact, cinematic documentary photography, no captions, no graphics." --model wan22-ti2v-5b --variant q4_k_m --width 448 --height 256 --frames 97 --steps 4 --cfg 1 --seed 42 --allow-slow -o production/scene001.mp4
+          ffmpeg -v error -i production/scene001.mp4 -f null -
+          ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=width,height,nb_read_frames,r_frame_rate -show_entries format=duration -of json production/scene001.mp4 > production/scene001_metadata.json
+          ffmpeg -v error -i production/scene001.mp4 -f framemd5 production/scene001_frames.md5
+          python - <<'PY'
+          import json
+          d=json.load(open('production/scene001_metadata.json'))
+          assert int(d['streams'][0]['nb_read_frames'])==97
+          assert float(d['format']['duration'])>=4
+          hashes=[l.split(',')[-1].strip() for l in open('production/scene001_frames.md5') if not l.startswith('#')]
+          assert len(set(hashes))>1
+          print('Technical validation only; human-visible quality remains unverified.')
+          PY
+      - name: Preserve actual production footage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: miso-film-scene001
+          path: production/
+          retention-days: 1
+          if-no-files-found: ignore
