@@ -1,0 +1,87 @@
+name: Full episode - 138 matched shots
+on:
+  push:
+    branches: [full-cat-film-138]
+    paths: ['.github/workflows/full-cat-film.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deskfilm
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46164527375
+          name: cat-desk-verified
+          path: original
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46230944394
+          name: aligned-original
+          path: .
+      - name: Render the complete episode
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg fonts-dejavu-core
+          python3 -m venv /tmp/film
+          /tmp/film/bin/pip -q install pillow numpy
+          base64 -d deskfilm/production.zip.b64 > package.zip
+          unzip -oq package.zip
+          cp original/report.mp4 old.mp4
+          OPENBLAS_NUM_THREADS=1 /tmp/film/bin/python render_138.py
+          mkdir -p youtube_output
+          mv full-episode.mp4 youtube_output/report.mp4
+          cp original/youtube_daily_upload.py youtube_output/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m=json.loads(Path("original/metadata.json").read_text())
+          m["description"]="BloFin Bot Replay | Episode 2026-11-28\nMy Cat Owns the Trading Desk. A fictional animated cat story told in 138 shots with seven historical trades, original English narration and English captions. The cat and desk are illustrated using AI-generated assets. Historical results after fees are not a forecast or financial advice."
+          m["title"]="My Cat Owns the Trading Desk"
+          Path("youtube_output/metadata.json").write_text(json.dumps(m))
+          PY
+          test "$(ls cuts/*.mp4 | wc -l)" -eq 138
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 youtube_output/report.mp4)" -eq 12540
+          ffmpeg -v error -xerror -i youtube_output/report.mp4 -f null -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-cat-138
+          path: youtube_output/
+          retention-days: 7
+  publish:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-cat-138
+          path: youtube_output
+      - name: Publish the archived episode
+        env:
+          YOUTUBE_ENABLED: 'true'
+          YOUTUBE_CHANNEL_ID: UCzcQGgJtUl7LWv0ktffMnFg
+          YOUTUBE_PRIVACY: public
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          python -m venv /tmp/upload
+          /tmp/upload/bin/pip -q install google-api-python-client google-auth
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("youtube_output/youtube_daily_upload.py")
+          s=p.read_text().replace('datetime.now(ZoneInfo("Europe/London"))','datetime(2026,11,28,15,11,tzinfo=ZoneInfo("Europe/London"))')
+          s=s.replace("village trader licensed photo edition","full 138 scene cat short film edition")
+          start=s.index('            meta["title"] = ')
+          stop=s.index('\n',start)
+          p.write_text(s[:start]+'            meta["title"] = "My Cat Owns the Trading Desk"'+s[stop:])
+          PY
+          /tmp/upload/bin/python youtube_output/youtube_daily_upload.py
