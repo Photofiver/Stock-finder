@@ -1,0 +1,76 @@
+name: Miso video generator CPU integration test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/miso_wan_cpu_test.yml'
+permissions:
+  contents: read
+concurrency:
+  group: miso-wan-cpu-test
+  cancel-in-progress: true
+jobs:
+  test-real-video-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      PYTHONUNBUFFERED: '1'
+      PIP_NO_CACHE_DIR: '1'
+      OMP_NUM_THREADS: '4'
+      VIDEOGEN_MODEL_DIR: ${{ runner.temp }}/videogen-models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Inspect scenario and runner
+        run: |
+          python - <<'PY'
+          import json
+          with open('cat_film/miso_0843_shots.json') as f:
+              d=json.load(f)
+          print('Film:',d['title'], 'target seconds:', d['target_seconds'], 'shots:',len(d['shots']))
+          assert len(d['shots'])==138 and d['target_seconds']==523
+          print('First sentence:', d['shots'][0]['narration'])
+          PY
+          free -h
+          df -h .
+      - name: Install pinned open-source CPU backend
+        run: |
+          set -euo pipefail
+          git clone https://github.com/mkamranr/videogen.git "$RUNNER_TEMP/videogen-src"
+          git -C "$RUNNER_TEMP/videogen-src" checkout 04765404149844e6903284aae4267553844527e0
+          python -m venv "$RUNNER_TEMP/vgen"
+          source "$RUNNER_TEMP/vgen/bin/activate"
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install "$RUNNER_TEMP/videogen-src[cpu]"
+          videogen doctor
+          df -h .
+      - name: Test real model on first scene (not production footage)
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/vgen/bin/activate"
+          mkdir -p test_output
+          /usr/bin/time -v timeout 20m videogen t2v "Photorealistic ginger cat with one white paw sitting beside a computer keyboard, trader places a second keyboard beside the first, realistic movement, no captions" --model wan22-ti2v-5b --variant q4_k_m --width 256 --height 256 --frames 9 --steps 3 --seed 42 --allow-slow -o test_output/smoke.mp4 2>&1 | tee test_output/render.log
+          test -s test_output/smoke.mp4
+          ffmpeg -v error -i test_output/smoke.mp4 -f null -
+          ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=width,height,nb_read_frames,r_frame_rate -of json test_output/smoke.mp4 | tee test_output/metadata.json
+          ffmpeg -v error -i test_output/smoke.mp4 -f framemd5 test_output/frames.md5
+          python - <<'PY'
+          import json
+          s=json.load(open('test_output/metadata.json'))['streams'][0]
+          assert int(s['nb_read_frames'])==9
+          hashes=[l.split(',')[-1].strip() for l in open('test_output/frames.md5') if not l.startswith('#')]
+          assert len(set(hashes))>1, 'All frames identical'
+          print('Frame variation check passed; visual quality not validated.')
+          PY
+      - name: Save test evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: miso-wan-cpu-integration-test
+          path: test_output/
+          retention-days: 1
+          if-no-files-found: ignore
