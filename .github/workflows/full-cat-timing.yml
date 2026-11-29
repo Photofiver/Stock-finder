@@ -1,0 +1,80 @@
+name: Align the original narration to 138 shots
+on:
+  push:
+    branches: [full-cat-film-138]
+    paths: ['.github/workflows/full-cat-timing.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  align:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: full-cat-script.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46164527375
+          name: cat-desk-verified
+          path: original
+      - name: Align the original voice and recover the recorded market data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/align
+          . /tmp/align/bin/activate
+          pip -q install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip -q install 'numpy<2' imageio-ffmpeg
+          python - <<'PY'
+          import json,subprocess,re,unicodedata
+          import numpy as np, torch, torchaudio, imageio_ffmpeg
+          from pathlib import Path
+          ff=imageio_ffmpeg.get_ffmpeg_exe()
+          raw=subprocess.check_output([ff,'-v','error','-i','original/report.mp4','-ac','1','-ar','16000','-f','f32le','-'])
+          wave=torch.from_numpy(np.frombuffer(raw,dtype='<f4').copy())
+          b=torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H
+          model=b.get_model().eval(); labels=b.get_labels(); mapping={c:i for i,c in enumerate(labels)}
+          ids=[]; starts=[]
+          for _,sentence in json.loads(Path('full-cat-script.json').read_text()):
+              starts.append(len(ids))
+              clean=re.sub("[^A-Z']+"," ",sentence.upper()).strip()
+              ids.extend(mapping[c] for c in clean.replace(' ','|')+'|')
+          ids=ids[:-1]
+          pieces=[]; times=[]
+          with torch.inference_mode():
+              for i in range(0,len(wave),16000*12):
+                  chunk=wave[i:i+16000*12]
+                  if len(chunk)<400:continue
+                  em=model(chunk[None])[0][0].log_softmax(-1)
+                  pieces.append(em)
+                  times.extend((i+200+k*320)/16000 for k in range(len(em)))
+              em=torch.cat(pieces)[None]
+              # Align in short overlapping-search blocks around the detected word sequence.
+              path,score=torchaudio.functional.forced_align(em,torch.tensor([ids],dtype=torch.int32))
+              tokens=torchaudio.functional.merge_tokens(path[0],score[0])
+          assert [t.token for t in tokens]==ids
+          bounds=[0]+[round(times[tokens[j].start]*24) for j in starts[1:]]+[12540]
+          assert len(bounds)==139 and min(np.diff(bounds))>3
+          Path('bounds.json').write_text(json.dumps(bounds))
+          PY
+          api="repos/$GITHUB_REPOSITORY"
+          sha=$(gh api -X GET "$api/commits" -f sha=main -f path=blofin_live_state.json -f until=2026-11-28T15:11:02Z -f per_page=1 --jq '.[0].sha')
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/contents/blofin_live_state.json?ref=$sha" > state.json
+          python - <<'PY'
+          import json
+          from datetime import datetime,timezone
+          end=datetime(2026,11,28,15,11,2,tzinfo=timezone.utc).timestamp()*1000
+          rows=[r for r in json.load(open('state.json'))['trade_history'] if end-86400000<=int(r.get('closed_ms') or 0)<=end and (r.get('signal_snapshot') or {}).get('rsi89_short_entry') and r.get('side','').upper()=='SHORT']
+          assert len(rows)==7
+          json.dump(rows,open('trades.json','w'))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aligned-original
+          path: |
+            trades.json
+            bounds.json
