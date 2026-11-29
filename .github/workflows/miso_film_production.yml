@@ -9,7 +9,7 @@ permissions:
   contents: read
 concurrency:
   group: miso-film-opening-production
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   opening-scene:
     runs-on: ubuntu-latest
@@ -29,10 +29,10 @@ jobs:
       - name: Increase virtual memory and record limits
         run: |
           set -euo pipefail
-          sudo fallocate -l 24G /mnt/miso-swapfile
-          sudo chmod 600 /mnt/miso-swapfile
-          sudo mkswap /mnt/miso-swapfile
-          sudo swapon /mnt/miso-swapfile
+          sudo fallocate -l 24G /miso-swapfile
+          sudo chmod 600 /miso-swapfile
+          sudo mkswap /miso-swapfile
+          sudo swapon /miso-swapfile
           free -h
           swapon --show
           df -h . /mnt
