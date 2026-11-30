@@ -18,8 +18,18 @@ concurrency:
   group: blofin-youtube-daily
   cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
+  clock:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.time.outputs.ready }}
+    steps:
+      - id: time
+        run: |
+          if [[ $(TZ=Europe/London date +%H%M) < 0515 ]]; then echo ready=false; else echo ready=true; fi >> "$GITHUB_OUTPUT"
   report:
+    needs: clock
     if: >-
+      needs.clock.outputs.ready == 'true' &&
       vars.YOUTUBE_ENABLED == 'true' &&
       (github.event_name != 'workflow_run' ||
        github.event.workflow_run.conclusion == 'success')
@@ -69,15 +79,6 @@ jobs:
           /tmp/bootstrap/bin/pip install uv
           /tmp/bootstrap/bin/uv venv --python 3.12 /tmp/youtube-video
           /tmp/bootstrap/bin/uv pip install --python /tmp/youtube-video/bin/python pillow num2words kokoro-onnx soundfile imageio-ffmpeg google-api-python-client google-auth
-      - name: Fetch street interview artwork
-        if: steps.preflight.outputs.report_exists == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          for file in street-host.jpg street-cast.jpg; do
-            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/episodes/town-mic/$file?ref=$GITHUB_SHA" > "$file"
-          done
       - name: Download narrator models
         if: steps.preflight.outputs.report_exists == 'false'
         timeout-minutes: 5
