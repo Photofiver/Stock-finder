@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/youtube_daily_report.yml', 'youtube_daily_render.py', 'youtube_daily_upload.py']
+    paths: ['.github/workflows/youtube_daily_report.yml', 'youtube_daily_render.py', 'youtube_daily_upload.py', 'town_mic.py', 'episodes/town-mic/**']
   schedule:
     # Prepare well before 06:00 London, including during British Summer Time.
     - cron: '17,43 1-5 * * *'
@@ -32,7 +32,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          for file in youtube_daily_render.py youtube_daily_upload.py; do
+          for file in youtube_daily_render.py youtube_daily_upload.py town_mic.py; do
             gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_SHA" > "$file"
           done
           gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/blofin_live_state.json?ref=main" > blofin_live_state.json
@@ -58,12 +58,6 @@ jobs:
           /tmp/youtube-check/bin/pip install google-api-python-client google-auth
           /tmp/youtube-check/bin/python youtube_daily_upload.py --check-existing | tee /tmp/youtube-check.log
           grep '^REPORT_EXISTS=' /tmp/youtube-check.log | tr '[:upper:]' '[:lower:]' >> "$GITHUB_OUTPUT"
-      - name: Cache licensed village photographs
-        if: steps.preflight.outputs.report_exists == 'false'
-        uses: actions/cache@v4
-        with:
-          path: village_photos
-          key: village-trader-licensed-photos-v3
       - name: Install video dependencies
         if: steps.preflight.outputs.report_exists == 'false'
         run: |
@@ -75,10 +69,15 @@ jobs:
           /tmp/bootstrap/bin/pip install uv
           /tmp/bootstrap/bin/uv venv --python 3.12 /tmp/youtube-video
           /tmp/bootstrap/bin/uv pip install --python /tmp/youtube-video/bin/python pillow num2words kokoro-onnx soundfile imageio-ffmpeg google-api-python-client google-auth
-      - name: Download and verify nine licensed photographs
+      - name: Fetch street interview artwork
         if: steps.preflight.outputs.report_exists == 'false'
-        timeout-minutes: 4
-        run: /tmp/youtube-video/bin/python -u youtube_daily_render.py --photos-only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for file in street-host.jpg street-cast.jpg; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/episodes/town-mic/$file?ref=$GITHUB_SHA" > "$file"
+          done
       - name: Download narrator models
         if: steps.preflight.outputs.report_exists == 'false'
         timeout-minutes: 5

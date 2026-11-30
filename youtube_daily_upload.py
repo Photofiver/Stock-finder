@@ -17,28 +17,13 @@ def main():
     folder=Path("youtube_output")
     check_only = "--check-existing" in sys.argv
     now = datetime.now(ZoneInfo("Europe/London"))
-    base_marker = "BloFin Bot Replay | Episode " + now.strftime("%Y-%m-%d")
-    # Owner requested one revised edition of the already published 28 Nov episode.
-    # On later dates the regular one-episode-per-day marker is unchanged.
-    revision = now.strftime("%Y-%m-%d") == "2026-11-28"
-    marker = base_marker + (" | village trader licensed photo edition" if revision else "")
-    sequel = now.strftime("%Y-%m-%d") == "2026-11-30"
-    if sequel:
-        marker = base_marker + " | Empty Henhouse"
+    marker = "Town Mic | Episode " + now.strftime("%Y-%m-%d")
     meta = {} if check_only else json.loads((folder/"metadata.json").read_text())
-    if not check_only:
-        if not meta["description"].startswith(base_marker+"\n"):
-            raise SystemExit("Report date does not match the intended episode")
-        if sequel:
-            if not meta["title"].startswith("The First Egg in an Empty Henhouse | "):
-                raise SystemExit("Unexpected replacement episode")
-            meta["description"] = marker + meta["description"][len(base_marker):]
-        if revision:
-            meta["description"] = marker + meta["description"][len(base_marker):]
-            meta["title"] = (meta["title"][:88] + " | Village Diary")
+    if not check_only and not meta["description"].startswith(marker+"\n"):
+        raise SystemExit("Report date does not match the intended street interview")
     privacy=os.environ.get("YOUTUBE_PRIVACY","private")
     if privacy not in ("private","unlisted","public"): raise ValueError("Invalid privacy")
-    status={"privacyStatus":privacy,"selfDeclaredMadeForKids":False}
+    status={"privacyStatus":privacy,"selfDeclaredMadeForKids":False,"containsSyntheticMedia":True}
     if privacy=="public":
         now=datetime.now(ZoneInfo("Europe/London"))
         target=now.replace(hour=6,minute=0,second=0,microsecond=0)
@@ -80,20 +65,6 @@ def main():
     print("YouTube visibility:", response.get("status", {}).get("privacyStatus"))
     print("Uploaded:", "https://youtu.be/"+video_id)
     (folder/"youtube_id.txt").write_text(video_id)
-    if sequel and video_id != "YwlaxmryE3o":
-        # Only retire the requested duplicate after YouTube confirms its replacement.
-        new = youtube.videos().list(part="status,snippet", id=video_id).execute()["items"]
-        old = youtube.videos().list(part="snippet", id="YwlaxmryE3o").execute()["items"]
-        if (new and new[0]["status"]["privacyStatus"] == "public"
-                and new[0]["snippet"]["channelId"] == expected
-                and old and old[0]["snippet"]["channelId"] == expected
-                and old[0]["snippet"]["description"].startswith(base_marker+"\n")):
-            from googleapiclient.errors import HttpError
-            try:
-                youtube.videos().delete(id="YwlaxmryE3o").execute()
-                print("Removed previous episode: YwlaxmryE3o")
-            except HttpError as exc:
-                print("Previous episode deletion failed:", exc.resp.status, exc.reason)
     thumbnail = folder/"thumbnail.png"
     if thumbnail.exists():
         try:

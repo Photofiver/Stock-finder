@@ -128,7 +128,7 @@ def slide(title,body,idx,chart=None):
     def font(size,bold=False):
         return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans"+("-Bold" if bold else "")+".ttf",size)
     d.rectangle((0,0,1280,6),fill="#37D4B0")
-    d.text((52,30),"THE DIARY OF A VILLAGE TRADER  /  BLOFIN",font=font(24,True),fill="#37D4B0")
+    d.text((52,30),"TOWN MIC  /  BEN'S BLOFIN JOURNAL",font=font(24,True),fill="#37D4B0")
     title_size=49
     while title_size>24 and d.textlength(title,font=font(title_size,True))>1176: title_size-=2
     d.text((52,97),title,font=font(title_size,True),fill="#F0F5FA")
@@ -842,103 +842,9 @@ async def render():
     previous_pnl = sum((x[1] for x in prior), Decimal(0))
     weekly = [x for x in sample if x[0] >= (now-timedelta(days=7)).timestamp()*1000]
     weekly_pnl = sum((x[1] for x in weekly), Decimal(0))
-    def trade_symbol(row):
-        return str(row.get("inst") or row.get("instId") or row.get("symbol") or "Unspecified instrument")
-    prepare_photos()
-    headline,thumbnail_text,sections=story_sections(daily,sample,opened,prior,weekly,date,starting_bankroll)
-    make_thumbnail(thumbnail_text,date)
-    script_words=sum(len(narration.split()) for _,_,narration,_ in sections)
-    sentence_lengths=[len(v.split()) for _,_,narration,_ in sections for v in re.split(r"(?<=[.!?])\s+",narration) if v.strip()]
-    print("Story beats:",len(sections),"Narration words:",script_words,"Longest sentence:",max(sentence_lengths))
-    kokoro=Kokoro("kokoro-v1.0.onnx","voices-v1.0.bin")
-    segments = []
-    voice_path = OUT/"narration.wav"
-    sample_rate = 24000
-    frames_per_second = 24
-    samples_per_frame = sample_rate // frames_per_second
-    with soundfile.SoundFile(voice_path, mode="w", samplerate=sample_rate, channels=1, subtype="FLOAT") as track:
-        for i, (title, body, narration, chart) in enumerate(sections):
-            start = track.tell()
-            # Synthesize complete thoughts, allowing the voice model to determine
-            # its own rhythm and sentence intonation. Never time-stretch speech.
-            spoken, rate = kokoro.create(narration, voice="bm_george", speed=1.0, lang="en-gb", trim=False)
-            if rate != sample_rate or not len(spoken) or not np.isfinite(spoken).all():
-                raise ValueError("Invalid synthesized narration audio")
-            spoken=spoken.astype(np.float32)
-            if title.endswith((" | Win"," | Loss"," | Break-even")):
-                track.write(np.zeros(int(sample_rate*.18),dtype=np.float32))
-            track.write(spoken)
-            frame_count = math.ceil((track.tell() - start) / samples_per_frame)
-            track.write(np.zeros(frame_count * samples_per_frame - (track.tell() - start), dtype=np.float32))
-            # Encode a static photograph or chart just once. Only animated trade replays need progressive stages.
-            stages=max(1,math.ceil(frame_count/(5*frames_per_second))) if isinstance(chart,dict) and chart.get("kind")=="replay" and not chart.get("reveal") else 1
-            for j in range(stages):
-                frames=frame_count*(j+1)//stages-frame_count*j//stages
-                stage_chart=chart
-                if isinstance(chart,dict) and chart.get("kind")=="replay":
-                    end=chart.get("fraction",1)
-                    stage_chart=dict(chart,fraction=end if chart.get("reveal") else end*(j+1)/stages)
-                # Hide outcome until the last replay stage; use identical scaling.
-                stage_body=body
-                image=slide(title,stage_body,f"{i:02}-{j}",stage_chart)
-                # Progress indicator changes with each visual beat; no fabricated market movement.
-                im=Image.open(image).convert("RGB")
-                draw=ImageDraw.Draw(im)
-                progress=(i+(j+1)/stages)/len(sections)
-                draw.rectangle((52,651,1228,655),fill="#405368")
-                draw.rectangle((52,651,52+int(1176*progress),655),fill="#37D4B0")
-                im.save(image)
-                segment=OUT/f"seg-{i}-{j}.mp4"
-                subprocess.run([FF,"-y","-v","error","-loop","1","-framerate",str(frames_per_second),
-                                "-i",str(image),"-frames:v",str(frames),"-c:v","libx264",
-                                "-preset","veryfast","-tune","stillimage","-pix_fmt","yuv420p",str(segment)],check=True)
-                segments.append(segment)
-        total_samples = track.tell()
-    (OUT/"concat.txt").write_text("".join("file '"+s.name+"'\n" for s in segments))
-    inputs = [FF, "-hide_banner", "-nostats", "-f", "concat", "-safe", "0", "-i", str(OUT/"concat.txt"), "-i", str(voice_path)]
-    target = "loudnorm=I=-13:LRA=7:TP=-1.5"
-
-    def measure(source):
-        result = subprocess.run(source + ["-vn", "-af", target + ":print_format=json", "-f", "null", "-"],
-                                check=True, capture_output=True, text=True)
-        return json.loads(result.stderr[result.stderr.rindex("{"):result.stderr.rindex("}")+1])
-
-    before = measure(inputs)
-    stats = ":".join(f"measured_{key}={before['input_' + key]}" for key in ("i", "lra", "tp", "thresh"))
-    audio_filter = f"{target}:{stats}:offset={before['target_offset']}:linear=true"
-    report_path = OUT/"report.mp4"
-    subprocess.run(inputs + ["-y", "-v", "error", "-map", "0:v:0", "-map", "1:a:0",
-                             "-c:v", "copy", "-af", audio_filter, "-c:a", "aac", "-b:a", "192k",
-                             "-ar", "48000", "-movflags", "+faststart", str(report_path)], check=True)
-    decoded = subprocess.check_output([FF, "-v", "error", "-i", str(report_path), "-vn",
-                                       "-ac", "1", "-ar", str(sample_rate), "-f", "f32le", "-"])
-    final_samples = np.frombuffer(decoded, dtype="<f4")
-    if abs(len(final_samples) - total_samples) > sample_rate * 0.05:
-        raise RuntimeError("Final audio length differs from the continuous narration")
-    original, _ = soundfile.read(voice_path, dtype="float32")
-    # Detect lost speech within a 20 ms window after the final encode.
-    window = sample_rate // 50
-    usable = min(len(original), len(final_samples)) // window * window
-    def rms(signal):
-        return np.sqrt(np.mean(signal[:usable].reshape(-1, window)**2, axis=1))
-    if np.any((rms(original) > 0.01) & (rms(final_samples) < 0.0001)):
-        raise RuntimeError("Final audio contains a dropout during voiced speech")
-    print(f"Continuous narration checked: {total_samples / sample_rate:.2f} seconds, 0 missing speech windows")
-    after = measure([FF, "-hide_banner", "-nostats", "-i", str(report_path)])
-    print(f"Loudness before {before['input_i']} LUFS, final {after['input_i']} LUFS, peak {after['input_tp']} dBTP")
-    if not -14.5 <= float(after["input_i"]) <= -11.5 or not float(after["input_tp"]) < 0:
-        raise RuntimeError("Final narration loudness or peak outside target")
-    print("Rendered verified trades:",len(sample),"report bytes:",(OUT/"report.mp4").stat().st_size)
-    actual_wpm=script_words/(total_samples/sample_rate/60)
-    print("Actual narration WPM:",round(actual_wpm,1))
-    print("Natural voice: speed=1.0, no time stretching; WPM is diagnostic only")
-    print("Episode duration seconds:",round(total_samples/sample_rate,1))
-    if os.environ.get("REPORT_EDITION"):
-        date += " | " + os.environ["REPORT_EDITION"]
-    (OUT/"metadata.json").write_text(json.dumps({"title":(headline+" | "+date)[:100],"description":"BloFin Bot Replay | Episode "+now.astimezone(UK).strftime("%Y-%m-%d")+"\nHistorical results for RSI89_SHORT since 28 October 2026 only; excludes earlier strategies. A fictional rural European comedy diary with illustrative real photographs and real historical trade records and verified project context. Fictional chores and dialogue do not explain actual execution outcomes. Results are classified after recorded fees. Not financial or any other advice. Capital is at risk.\nSource: https://github.com/Photofiver/Stock-finder\n\nPhoto credits (illustrations, not the actual fictional character):\n"+photo_credits(),"tags":["BloFin","RSI","trading bot","crypto trading","trading journal"]},indent=2))
-if __name__=="__main__":
     import sys
-    if "--photos-only" in sys.argv:
-        prepare_photos()
-    else:
-        asyncio.run(render())
+    from town_mic import render as render_interview
+    render_interview(sys.modules[__name__], now, daily, prior, weekly, opened, operational)
+
+if __name__=="__main__":
+    asyncio.run(render())
