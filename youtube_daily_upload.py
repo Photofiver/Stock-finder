@@ -22,10 +22,17 @@ def main():
     # On later dates the regular one-episode-per-day marker is unchanged.
     revision = now.strftime("%Y-%m-%d") == "2026-11-28"
     marker = base_marker + (" | village trader licensed photo edition" if revision else "")
+    sequel = now.strftime("%Y-%m-%d") == "2026-11-30"
+    if sequel:
+        marker = base_marker + " | Empty Henhouse"
     meta = {} if check_only else json.loads((folder/"metadata.json").read_text())
     if not check_only:
         if not meta["description"].startswith(base_marker+"\n"):
             raise SystemExit("Report date does not match the intended episode")
+        if sequel:
+            if not meta["title"].startswith("The First Egg in an Empty Henhouse | "):
+                raise SystemExit("Unexpected replacement episode")
+            meta["description"] = marker + meta["description"][len(base_marker):]
         if revision:
             meta["description"] = marker + meta["description"][len(base_marker):]
             meta["title"] = (meta["title"][:88] + " | Village Diary")
@@ -73,6 +80,20 @@ def main():
     print("YouTube visibility:", response.get("status", {}).get("privacyStatus"))
     print("Uploaded:", "https://youtu.be/"+video_id)
     (folder/"youtube_id.txt").write_text(video_id)
+    if sequel and video_id != "YwlaxmryE3o":
+        # Only retire the requested duplicate after YouTube confirms its replacement.
+        new = youtube.videos().list(part="status,snippet", id=video_id).execute()["items"]
+        old = youtube.videos().list(part="snippet", id="YwlaxmryE3o").execute()["items"]
+        if (new and new[0]["status"]["privacyStatus"] == "public"
+                and new[0]["snippet"]["channelId"] == expected
+                and old and old[0]["snippet"]["channelId"] == expected
+                and old[0]["snippet"]["description"].startswith(base_marker+"\n")):
+            from googleapiclient.errors import HttpError
+            try:
+                youtube.videos().delete(id="YwlaxmryE3o").execute()
+                print("Removed previous episode: YwlaxmryE3o")
+            except HttpError as exc:
+                print("Previous episode deletion failed:", exc.resp.status, exc.reason)
     thumbnail = folder/"thumbnail.png"
     if thumbnail.exists():
         try:
