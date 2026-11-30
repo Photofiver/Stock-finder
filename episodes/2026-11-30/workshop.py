@@ -1,0 +1,139 @@
+"""Render the first high-street interview using verified BloFin closes."""
+import base64
+import io
+import time
+import json
+import math
+import os
+import subprocess
+from pathlib import Path
+
+import imageio_ffmpeg
+import numpy as np
+import soundfile as sf
+from kokoro_onnx import Kokoro
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
+
+OUT = Path("village_cut")
+OUT.mkdir(exist_ok=True)
+ff = imageio_ffmpeg.get_ffmpeg_exe()
+voice = Kokoro("kokoro-v1.0.onnx", "voices-v1.0.bin")
+sheet = Image.open(io.BytesIO(base64.b64decode(Path("episodes/2026-11-30/workshop.webp.b64").read_bytes(),validate=True))).convert("RGB")
+reviews = Path("blofin_fast_scan_events/trade_reviews")
+trades = sorted((trade for date in ("2026-11-29", "2026-11-30")
+                 for line in (reviews / f"{date}.jsonl").read_text().splitlines()
+                 if (trade := json.loads(line)) and
+                 "2026-11-29T11:30" <= trade["closed_uk"] < "2026-11-30T11:30"),
+                key=lambda trade: trade["closed_ms"])
+assert [t["history_id"] for t in trades] == ["120344922","120331745","120366362","120366616","120376263","120375946"]
+voices = ["bm_george","bf_emma"]
+beats = [(scene,voices[who],line) for scene,who,line in [[0,0,"This isn't financial advice. I built a trading bot, started a little YouTube channel, and came down the high street with a microphone. Would you look at six trades with me? Five made money. Guess how much was left."],[1,1,"How long have I got? Because that wheel's meant to be round again by lunch. Go on, then. Five out of six sounds decent. Did it pay for the coffee you're holding?"],[2,0,"No. About half a Tether after costs. Here, I've got the receipts on my phone. From half eleven yesterday morning to half eleven today, six positions closed. By half past midnight three wins had already disappeared into one loss."],[1,1,"Right, now I'm interested. Come inside the doorway before your microphone fills up with rain. What were you actually buying? And if you've built the thing yourself, why did you let it give the money back?"],[2,0,"These were shorts. The bot opened a position that could make money if the price fell. I trade with thirty Tether, so when I say half a Tether I really do mean half. Small enough to show my mistakes in public without pretending I'm running a hedge fund."],[1,1,"Fair enough. I mend bikes for a living. If I sell a wheel and buy it back cheaper, I understand the difference. But what tells your little machine that a price has gone up far enough?"],[2,0,"I gave it one fairly particular rule. It looks at five minute candles. Every time one closes, it checks a number called relative strength. The last reading has to be below eighty nine, and the new one has to reach eighty nine or more. Two readings, in order."],[1,1,"So if it was already at ninety when you switched the thing on, it can't just jump in? Good. My nephew once bought a bike because the advert said it was the last one. It was still the last one six weeks later."],["0e",0,"Exactly. Let's take the first position that closed. Melania. One minute past one yesterday afternoon, at about four point eight six US cents. See the entry candle? That was the price the exchange actually gave us. The bot had to wait seven hours to find out what that signal was worth."],["0x",0,"Four minutes past eight, the exit came in lower, at roughly four point seven four cents. Net result, just under twenty two hundredths of a Tether. It looks tiny on your phone, but it's a real closed trade. Now watch what happens when we put another one beside it."],["1e",1,"Hang on. The next line, Rave, starts at six minutes past three in the morning. That's earlier than your first one. You've put them backwards. I'd be looking for a new bookkeeper if my till printed that."],["1x",0,"You've spotted why I'm sorting by closing time. Rave opened before our twenty four hour window, but it closed inside it, at seven minutes past eleven last night. Nearly twenty hours in the market. The net was just under twenty four hundredths. That's two finished trades we can actually count."],["sum2",1,"I've got about forty five hundredths running total. That's barely enough for a splash of milk. But it is up. Show me the one that got you out of bed, because you didn't come all the way down here to talk about milk."],["2e",0,"Eleven minutes past midnight. Euler, letters E U L on the chart. The first short opened at point seven six four nine. I've put the exchange chart right over our conversation so you can see the price marks yourself. Watch the clock as well as the direction this time."],["2x",0,"Fifteen minutes past. It closed at point seven four four two. Just under thirty hundredths of a Tether net in less than four minutes. Add that to the earlier two and you're around seventy five hundredths up. Three wins. If I'd stopped recording here, the story would sound lovely."],[1,1,"And then you went back to the same one? When a customer's bell stops rattling I tend to leave it alone. Did you push a button because the first trade looked easy, or did it find another signal all by itself?"],["3e",0,"Another trade appeared in the account, on the same instrument, less than a minute after the first one closed. A fresh position, with its own entry at point seven five four. I keep the two exchange records separate. Otherwise the best bit of the story and the worst bit blur together."],["3x",0,"At just after half past midnight it closed at point eight one three nine. The price had climbed nearly eight percent against the short. Net loss, about ninety four hundredths. The exchange confirms the closing price. Its record doesn't tell me which exact instruction closed that position."],["sum4",1,"There it is. Three green marks, then one red mark, and the line ends below the place it started. About nineteen hundredths down. If you'd told me only that three of the first four won, I'd have guessed you were ahead."],[2,0,"That's why I bring the account with me. And I wrote down the rule for adding money before I started this channel. After ten straight wins I add another ten Tether. A loss breaks the streak. Depositing money and earning money go on different lines."],["4e",1,"What's this little one at breakfast time? Swarms. You'd barely have time to unlock the shutters. The first stamp says six fifty six, and the next one says six fifty seven. Is your clock missing a digit?"],["4x",0,"One minute and thirty nine seconds from open to close. It moved roughly four percent in the short's favour. Forty four hundredths net. That single trade brought the running result back above zero, to about twenty six hundredths. The chart's minute bars make those seconds easy to overlook."],["5e",1,"Kaito was open while that one happened, wasn't it? Six forty in the morning. So if I follow the list from top to bottom I get the right running total, but I don't get a picture of how many things you had on at once."],["5x",0,"Exactly. Kaito stayed open until seven minutes past ten. Entry, fifteen point four five cents. Exit, fifteen point zero nine. Another quarter of a Tether net. At half eleven I closed the reporting window. Anything after that belongs in tomorrow's conversation."],["sum6",1,"So the answer to your coffee question is five wins, one loss, and just over half a Tether left over. The fast one paid more than the one that took twenty hours. And the same coin gave you both a win and the day's biggest loss."],[3,0,"You've got it. The precise figure is on the screen. Thanks for giving a stranger with a microphone eight minutes of your morning. Tomorrow I'll bring a fresh day of trades and see who else around here will give me an honest answer."],[1,1,"Try the baker. He's open when your midnight trades go through. And take that coffee with you. If you leave it on my workbench again you're getting it back with a washer in the bottom."]]]
+fonts = "/usr/share/fonts/truetype/dejavu/DejaVuSans"
+def font(size, bold=False):
+    return ImageFont.truetype(fonts + ("-Bold" if bold else "") + ".ttf", size)
+def still(scene):
+    if isinstance(scene, str):
+        im = Image.new("RGB", (1280,720), "#12202b")
+        d = ImageDraw.Draw(im)
+        if scene.startswith("sum"):
+            count = int(scene[3:] or len(trades))
+            d.text((52,30),"RUNNING NET RESULT  /  USDT",font=font(38,True),fill="#f4dfaa")
+            d.text((52,91),"29 Nov 11:30 to 30 Nov 11:30  •  UK time  •  closed positions",font=font(25),fill="white")
+            val = 0
+            point = (96,440)
+            d.line((65,440,1200,440),fill="#8996a3",width=2)
+            d.text((52,455),"0",font=font(22),fill="white")
+            for i,t in enumerate(trades[:count]):
+                val += t["net_usdt"]
+                new=(180+192*i,440-round(val*300))
+                color="#6dd5ae" if t["net_usdt"]>0 else "#ff826d"
+                d.line((point,new),fill=color,width=6)
+                d.ellipse((new[0]-8,new[1]-8,new[0]+8,new[1]+8),fill=color)
+                d.text((new[0],new[1]-35),f"{val:+.3f}",anchor="mm",font=font(26,True),fill="white")
+                d.text((new[0],560),t["instrument"].split("-")[0],anchor="mm",font=font(24),fill="white")
+                point=new
+            d.text((52,640),f"After {count} closes    {val:+.5f} USDT net",font=font(35,True),fill="#f4dfaa")
+            return im
+        index = int(scene[0])
+        trade = trades[index]
+        entry = scene.endswith("e")
+        chart = Image.open(trade["entry_chart" if entry else "exit_chart"]).convert("RGB")
+        chart = ImageOps.contain(chart,(1180,510),method=Image.Resampling.LANCZOS)
+        im.paste(chart, ((1280-chart.width)//2,78+(510-chart.height)//2))
+        d.text((48,20),f'{trade["instrument"]}    /    SHORT    /    {"ENTRY" if entry else "EXIT"}',font=font(30,True),fill="white")
+        stamp=trade["opened_uk" if entry else "closed_uk"]
+        info = (f'Entry {trade["entry_price"]:.6g}' if entry else
+                f'Exit {trade["exit_price"]:.6g}   |   {trade["net_usdt"]:+.4f} USDT net')
+        d.text((48,635),f'{stamp[8:10]} Nov   {stamp[11:19]} UK    /    {info}',font=font(31),fill="#f4dfaa")
+        return im
+    row,col = divmod(scene,2)
+    w,h = sheet.size
+    return ImageOps.fit(sheet.crop((col*w//2+2,row*h//2+2,(col+1)*w//2-2,(row+1)*h//2-2)), (1280,720), method=Image.Resampling.LANCZOS)
+def run(*args):
+    subprocess.run([ff,"-hide_banner","-loglevel","error","-y",*args], check=True)
+segments=[]
+speech=[]
+for i,(scene,speaker,line) in enumerate(beats):
+    audio, sr = voice.create(line, voice=speaker, speed=1, lang="en-gb", trim=True)
+    assert sr == 24000 and len(audio) and np.isfinite(audio).all()
+    frames=math.ceil((len(audio)+4800)/1000)
+    speech.append(np.pad(audio,(0,frames*1000-len(audio))))
+total_samples = sum(map(len, speech))
+duration = 480
+tempo = total_samples / (24000 * duration)
+if not 0.7 <= tempo <= 1.4:
+    raise RuntimeError(f"Narration pace needs editorial correction: {tempo}")
+previous_frame = 0
+cumulative = 0
+for i,(scene,_,_) in enumerate(beats):
+    cumulative += len(speech[i])
+    end_frame = round(cumulative / total_samples * duration * 24)
+    frames = end_frame - previous_frame
+    previous_frame = end_frame
+    img=OUT/f"{i}.png"
+    still(scene).save(img)
+    seg=OUT/f"{i}.mp4"
+    scale="scale=1280:720" if isinstance(scene,str) else f"scale=1920:1080,zoompan=z='1.025+0.045*on/{frames}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=1280x720:fps=24"
+    run("-loop","1","-framerate","24","-i",str(img),"-vf",scale,"-frames:v",str(frames),"-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",str(seg))
+    segments.append(seg)
+sf.write(OUT/"voice.wav",np.concatenate(speech),24000)
+(OUT/"list.txt").write_text("".join(f"file '{seg.name}'\n" for seg in segments))
+movie=OUT/"episode.mp4"
+run("-f","concat","-safe","0","-i",str(OUT/"list.txt"),"-i",str(OUT/"voice.wav"),"-map","0:v:0","-map","1:a:0","-af",f"atempo={tempo:.9f},loudnorm=I=-15:TP=-1.5:LRA=7,apad","-c:a","aac","-b:a","192k","-c:v","copy","-t",str(duration),"-movflags","+faststart",str(movie))
+run("-i",str(movie),"-f","null","-")
+probe=subprocess.run([ff,"-i",str(movie)],capture_output=True,text=True)
+if "Duration: 00:08:00." not in probe.stderr or "Audio:" not in probe.stderr:
+    raise RuntimeError("Final MP4 did not verify as eight minutes with audio")
+print("Verified picture and sound: 8:00",flush=True)
+creds=Credentials(None,refresh_token=os.environ["YOUTUBE_REFRESH_TOKEN"],token_uri="https://oauth2.googleapis.com/token",client_id=os.environ["YOUTUBE_CLIENT_ID"],client_secret=os.environ["YOUTUBE_CLIENT_SECRET"])
+yt=build("youtube","v3",credentials=creds,cache_discovery=False)
+channel,=yt.channels().list(part="contentDetails",mine=True).execute()["items"]
+assert channel["id"]=="UCzcQGgJtUl7LWv0ktffMnFg"
+title = "Five Wins. Did My Bot Pay for Coffee? | The Village Trader"
+description = "Outside a bicycle workshop, a local YouTuber puts six actual BloFin closes to a mechanic. Five wins, one loss, +0.50723 USDT net in the 24 hours ending at 11:30 UK, 30 November 2026. Entry and exit charts and running net results included. The interview is fictional, with generated stills and voices. Not financial advice."
+recent=yt.playlistItems().list(part="snippet,contentDetails",playlistId=channel["contentDetails"]["relatedPlaylists"]["uploads"],maxResults=50).execute()["items"]
+existing=next((v["contentDetails"]["videoId"] for v in recent if v["snippet"]["title"]==title),None)
+if not existing:
+    body={"snippet":{"title":title,"description":description,"categoryId":"22","defaultLanguage":"en"},"status":{"privacyStatus":"public","selfDeclaredMadeForKids":False,"containsSyntheticMedia":True}}
+    req=yt.videos().insert(part="snippet,status",body=body,media_body=MediaFileUpload(str(movie),mimetype="video/mp4",resumable=True))
+    response=None
+    while response is None:
+        _,response=req.next_chunk(num_retries=2)
+    existing=response["id"]
+print("Film link: https://youtu.be/"+existing,flush=True)
+
+for attempt in range(60):
+    item, = yt.videos().list(part="status,processingDetails",id=existing).execute()["items"]
+    status = item["status"]
+    processing = item.get("processingDetails",{}).get("processingStatus")
+    if status.get("uploadStatus") in {"failed","rejected","deleted"} or processing in {"failed","terminated"}:
+        raise RuntimeError("YouTube processing failed: "+str(status))
+    if status.get("privacyStatus") == "public" and (status.get("uploadStatus") == "processed" or processing == "succeeded"):
+        Path("film_link.txt").write_text("https://www.youtube.com/watch?v="+existing)
+        break
+    time.sleep(10)
+else:
+    raise RuntimeError("Public processing not confirmed")
