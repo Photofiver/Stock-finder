@@ -35,7 +35,7 @@ jobs:
       - name: Install film and voice tools
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install pillow imageio-ffmpeg pocket-tts faster-whisper whisper-normalizer soundfile google-api-python-client google-auth
+          pip install pillow imageio-ffmpeg pocket-tts supertonic pyloudnorm faster-whisper whisper-normalizer soundfile google-api-python-client google-auth
       - name: Render, publish and verify the six-trade interview
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
