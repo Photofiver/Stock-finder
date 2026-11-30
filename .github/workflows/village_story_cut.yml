@@ -1,0 +1,38 @@
+name: Village Trader story cut
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/village_story_cut.yml']
+permissions:
+  contents: read
+concurrency:
+  group: village-henhouse-cut
+  cancel-in-progress: false
+jobs:
+  film:
+    if: vars.YOUTUBE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            episodes/2026-11-30
+            blofin_fast_scan_events/trade_reviews/2026-11-30.jsonl
+            blofin_trade_charts/2026-11-30
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install film and voice tools
+        run: |
+          pip install pillow imageio-ffmpeg kokoro-onnx soundfile google-api-python-client google-auth
+          curl -fsSL --retry 3 -o kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx
+          curl -fsSL --retry 3 -o voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin
+      - name: Render verify and upload the story
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: python -u episodes/2026-11-30/film.py
