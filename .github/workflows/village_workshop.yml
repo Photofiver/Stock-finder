@@ -1,0 +1,56 @@
+name: Village Trader workshop interview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/village_workshop.yml']
+permissions:
+  contents: read
+  statuses: write
+concurrency:
+  group: village-workshop-20261130
+  cancel-in-progress: false
+jobs:
+  film:
+    if: vars.YOUTUBE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Confirm renderer started
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=workshop-film -f description="Rendering the workshop episode" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            episodes/2026-11-30
+            blofin_fast_scan_events/trade_reviews/2026-11-30.jsonl
+            blofin_fast_scan_events/trade_reviews/2026-11-29.jsonl
+            blofin_trade_charts/2026-11-29
+            blofin_trade_charts/2026-11-30
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install film and voice tools
+        run: |
+          pip install pillow imageio-ffmpeg kokoro-onnx soundfile google-api-python-client google-auth
+          curl -fsSL --retry 3 -o kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx
+          curl -fsSL --retry 3 -o voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin
+      - name: Render, publish and verify the six-trade interview
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: python -u episodes/2026-11-30/workshop.py
+
+      - name: Record confirmed public film link
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if test -s film_link.txt; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=success -f context=workshop-film -f description="Public on YouTube" -f target_url="$(cat film_link.txt)" >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=failure -f context=workshop-film -f description="No verified film link" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+          fi
