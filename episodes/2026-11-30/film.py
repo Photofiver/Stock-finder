@@ -19,58 +19,79 @@ OUT.mkdir(exist_ok=True)
 ff = imageio_ffmpeg.get_ffmpeg_exe()
 voice = Kokoro("kokoro-v1.0.onnx", "voices-v1.0.bin")
 sheet = Image.open("episodes/2026-11-30/storyboard.jpg").convert("RGB")
-records = Path("blofin_fast_scan_events/trade_reviews/2026-11-30.jsonl")
-trade = next(t for t in map(json.loads, records.read_text().splitlines()) if t["history_id"] == "120366362")
-assert trade["side"] == "SHORT" and trade["instrument"] == "EUL-USDT" and trade["result"] == "WIN"
+reviews = Path("blofin_fast_scan_events/trade_reviews")
+trades = sorted((trade for date in ("2026-11-29", "2026-11-30")
+                 for line in (reviews / f"{date}.jsonl").read_text().splitlines()
+                 if (trade := json.loads(line)) and
+                 "2026-11-29T08:00" <= trade["closed_uk"] < "2026-11-30T08:00"),
+                key=lambda trade: trade["closed_ms"])
+assert [t["history_id"] for t in trades] == ["120344922","120331745","120366362","120366616","120376263"]
+rsi = [89.43, 89.59, 94.94, 95.09, 93.11]
 narrator, gran, post = "bm_george", "bf_emma", "bf_isabella"
-# Each change of speaker cuts to the relevant object or character.
 beats = [
-    (0, narrator, "This isn't financial advice. At eleven minutes past midnight my henhouse door opened by itself. I know the time because my phone lit up just as the latch lifted. Yesterday we built that house for chickens we don't own. Tonight somebody inside it was trying very hard to be quiet."),
-    (9, narrator, "The latch came down again. I heard a step, a scrape, a step, a scrape. My first thought was a fox. My second was that a fox clever enough to work a latch could probably afford to buy its own supper. I took the lantern off its hook."),
-    (10, narrator, "There are six stones between my kitchen and the gate. I made it to the third before I discovered I was wearing just one slipper. The other foot had gone straight into a puddle. I considered going back. Then something white rolled off the shelf inside the coop."),
-    (1, narrator, "I caught it against the toe of my slipper. An egg. Warm enough to fog the glass when I held it near my lantern. Somebody had drawn a little blue cross on the shell. Beside it, pressed into the wet dust, was the front half of a boot print. The heel was missing."),
-    (2, narrator, "At the far end of the lane a figure turned sideways to get through the gate. I called out that they'd dropped something. They waved. I waved the egg back. It was a perfectly polite exchange between two people who couldn't see each other and had absolutely no idea what was going on."),
-    (11, narrator, "Something dark was hanging from the fence. I thought it was a coat. It was a sack, caught on a bent nail. Inside was a little brown parcel tied up with blue string. In our village you can leave an egg on a shelf. You can't leave a parcel in the rain."),
-    (12, narrator, "I tucked it under my jacket. It smelled distinctly of flour. There were pencil marks on the paper, but the wet had blurred them into blue rivers. I put the parcel on the dry side of the kitchen table and wrote down the few things I actually knew."),
-    (3, narrator, "One egg. One parcel. One person walking badly. Also, because I had the notebook open, one trade. The bot had opened a short on Euler at eleven minutes past midnight. That's what the light in my pocket had been. The person at the gate hadn't seen it. They'd waved at the lantern."),
-    ("entry", narrator, "Here's the actual entry in the bot's record. The price on the screen is the price it got. With a short, a lower closing price works in your favour. I could leave the bot to look after that. I had a wet foot, a dry parcel and a fairly urgent appointment with a towel."),
-    ("chart", narrator, "At quarter past midnight the position closed. Just under four minutes, from start to finish. After fees, about two point six percent on that position. I put a line under the figures. Next to them I wrote a question. Who delivers flour to a building that hasn't even got a house number?"),
-    (4, gran, "Read me the address then."),
-    (13, narrator, "Gran was leaning against the kitchen door. I said the rain had washed it off. She ran her thumb along the back of the parcel. The front was wet, she said, but pencil leaves a dent. She put the paper sideways to the lamp. A row of little shadows came up."),
-    (14, gran, "That says number six. I know the six because she starts it from the bottom. Show me the egg. Yes, there's her cross. That's Elsie. Now what on earth is the postwoman doing at our place in the middle of the night?"),
-    (15, narrator, "It occurred to me that Gran had just identified a woman from one number and an egg, while I had spent four minutes deciding which slipper was wet. I thought it best to contribute something practical. I put the kettle on. Gran went looking for the other slipper."),
-    (16, gran, "Number six is the baker. Oven goes on before first light. If that flour stays on this table until breakfast, there won't be a breakfast. Hand me the dry wrapping. And stop holding the egg like it's going to answer questions."),
-    (17, narrator, "We walked down to the well when the sky went grey. By daylight the tracks were easy to read. A whole boot, then half a boot, then a long line where something had dragged. They ended at a puddle. A triangular piece of black leather was floating against the rim."),
-    (18, narrator, "I fished it out with a twig. Two bent nails were still in it. Across the lane, someone sneezed behind the wall. I held the piece up over the stones. A hand reached up and snatched it out of mine. Then the hand came back and gave it back to me."),
-    (6, post, "Sorry. Thought you were offering to fix it."),
-    (19, narrator, "Elsie was sitting on a folded mail sack, her bare stocking foot tucked inside her coat. She'd been to the mill for flour. On the way back, her heel had caught between two stones. She'd hopped as far as the new henhouse because the roof was the only dry one with an open door."),
-    (1, post, "I left you an egg for knocking you up. Then I remembered I hadn't actually knocked. By then you'd come outside and waved it at me. I thought that meant you'd understood. I must say you looked remarkably confident for a man with one shoe."),
-    (20, narrator, "But why hadn't she come in? She pulled the blue corner of another parcel from under her coat. This one had an address I could read. It was for us. Gran had ordered something without telling me. Elsie said she wasn't getting off that wall until I promised to keep the wrapping dry."),
-    (4, gran, "Give me the flour. You take Elsie and that mysterious parcel home. I'll go wake the baker. If he asks why I'm early, tell him I've already had a longer morning than he has."),
-    (21, narrator, "Inside the parcel was a cobbler's tin. It used to belong to my grandfather. Gran had sent the tools away to have the edges sharpened. There was his old hammer, the handle worn smooth on one side, and a little paper envelope of nails. I hadn't held that hammer since I was a boy."),
-    (7, post, "He used to make me stand on the doorstep after every repair. Walk up. Walk back. Then he'd close his eyes and make me do it again. Said you could hear a bad heel before you could feel one. Go on then. Let's see what you remember."),
-    (22, narrator, "I dried the leather by the stove and pressed the broken edges together. On the first try they rocked. I'd put the piece on backwards. Elsie pretended to study the ceiling. On the second try the seam lay flat. Three taps to start each nail. Two to bring it home."),
-    (23, narrator, "She walked to the gate and back. I shut my eyes. Left, right. Left, right. Both sounded alike. Then came a scrape and my stomach dropped. I opened my eyes. Elsie was grinning. She'd dragged the toe of her good boot just to see what face I'd make."),
-    (8, narrator, "Gran came back with a loaf so hot she carried it in her apron. Elsie produced another egg. We fried them in the same pan and divided the bread three ways. Nobody mentioned that we'd spent the better part of a night delivering enough ingredients for one breakfast."),
-    (24, gran, "Before you go back to bed, there's one more thing in that tin. Your grandfather's shop bell. Hang it where a visitor can reach it. Next time the post comes, I'd quite like to know before somebody starts following footprints across my kitchen."),
-    (0, narrator, "I tied the bell to the door with the blue string from the flour. Elsie gave it a tug on her way out. One clean note. From inside the henhouse came an answering cluck. The three of us stopped chewing. So did the mayor, halfway over my fence, with a second hen under his arm."),
+    (3, narrator, "This isn't financial advice. Gran put five buttons on my kitchen table. Four pale ones and a black one. Four winning trades and one losing trade. She covered the money column with her hand. Did you actually earn anything? I reached for my pencil. That was the first sensible thing I had done all morning."),
+    ("sum", narrator, "These are the five positions that closed between eight yesterday morning and eight this morning, Belfast time. Each dot adds one closed trade after fees. Follow the line from left to right. The steepest step goes down. The last step goes up. Whether that last step was enough is the question on the table."),
+    (4, gran, "Start where you actually had to make a decision. No telling me a price looked obvious after you'd already seen the rest of the page. Show me what your machine saw when it opened the first one."),
+    ("0e", narrator, "Here's Melania on the entry chart. Sunday, one minute past one in the afternoon. The bot watches five minute candles and measures how strongly prices have been rising relative to their recent falls. Its entry rule looks for RSI reaching eighty nine from below. On this trade the saved reading was eighty nine point four three. Just over the line."),
+    ("0e", narrator, "A short means the position benefits if the closing price comes in below the entry. The exchange recorded an opening price of zero point zero four eight six four. The trade was worth about eight dollars and eighty seven cents in USDT. That's the size of this particular position. The other money in the strategy didn't all go into this coin."),
+    ("0x", narrator, "Look at the two marked prices now. The short opened a little before lunch was cleared away and closed at four minutes past eight that evening. Just over seven hours for a drop of about two point six percent. After trading costs, the bot kept just under twenty two cents. I put the first pale button beside the sugar bowl."),
+    (7, gran, "Seven hours for one button. All right. What was it doing with the other hand while it waited? Because the next line in this book looks as though you wrote it before breakfast."),
+    ("1e", narrator, "She was right. Rave was already open when Melania started. The Rave entry was six minutes past three on Sunday morning. Its saved RSI was eighty nine point five nine. Its opening price was zero point one one four nine. If I put the positions in closing order, Rave comes second. Put them in opening order and it comes first."),
+    ("1x", narrator, "Rave finally closed at seven minutes past eleven on Sunday night. Roughly twenty hours after entry. The exit price was zero point one one one seven. A small difference when you read it aloud. On the position that difference produced about twenty four cents after fees. The first two closed trades together had earned just over forty five cents."),
+    ("sum2", narrator, "Here's where those first two buttons sit on the running result. Two steps up, close in height, very different in time. One took seven hours and one took twenty. If I'd told Gran we made two quick trades because they closed three hours apart, she'd have taken the pencil off me."),
+    (0, narrator, "After midnight the henhouse latch lifted. Step. Scrape. Step. Scrape. I took a lantern to the door. My phone lit up before I reached the gate, and this time the trade was moving faster than the person in the yard."),
+    ("2e", narrator, "Euler, eleven minutes past midnight. This signal came in considerably higher than the first two. The recorded RSI was ninety four point nine four. The short opened at zero point seven six four nine. The position was about eleven and a half USDT. I set the phone beside the lantern and watched the entry marker."),
+    ("2x", narrator, "At quarter past midnight the exchange recorded a close at zero point seven four four two. Just under four minutes. Gross profit was about thirty one cents. After fees the account kept almost thirty. Put that beside the two earlier winners and the running result was about seventy five cents in profit. That's exactly where the short version of my story went wrong."),
+    (4, gran, "You told me what happened at quarter past. There's another line starting one minute later. Same spelling. Same coin. Did you copy it twice, or did your machine actually go back in?"),
+    ("3e", narrator, "It went back in. A fresh position on Euler at sixteen minutes past midnight. The entry was zero point seven five four, above the price where the previous position had closed. RSI was ninety five point zero nine. A higher reading than on the winning trade. I laid the two entry records side by side so Gran could see the difference."),
+    ("3e", narrator, "This time the position was worth eleven point six one USDT. The saved stop level was zero point eight zero seven six. On a short, that protective level sits above the opening price. The close itself is what the exchange actually gave us. The two numbers matter separately. On this trade there was a gap between them."),
+    ("3x", narrator, "The closing fill was zero point eight one three nine at thirty two minutes past midnight. Price had moved almost eight percent against the position. The record confirms an external close. It doesn't identify the exact trigger, so I can't tell Gran which order closed it. I can show her what came out of the account. Just under ninety four cents, including fees."),
+    ("sum4", narrator, "There goes the black button. Three winners on the left, a losing trade on the right, and the running result drops below zero. About nineteen cents down at this point. Gran pushed the three pale buttons together. That's what she had wanted to see. One bigger loss could swallow all three and still leave something owing."),
+    (18, narrator, "By daylight I found half a boot heel by the well. Our postwoman was sitting on the wall in one stocking foot with my flour parcel on her lap. I lent her the lantern to see the loose nail. At four minutes to seven my phone lit up again."),
+    ("4e", narrator, "Swarms. A new coin, a new position. RSI was ninety three point one one. The opening fill was roughly zero point zero zero eight one eight USDT. Those leading zeros can make this trade look tiny. The exposure was actually eleven point two nine USDT, close to the size of both Euler positions."),
+    ("4x", narrator, "One minute and thirty nine seconds later it closed. The fill was zero point zero zero seven eight four eight. That works out to about four percent in the short's favour before fees. The candle archive for this position is incomplete, so the fill prices are the reliable landmarks here. The account gained forty four cents after fees."),
+    ("sum", narrator, "Now uncover the last dot. Minus nineteen cents after the second Euler trade. Plus forty four on Swarms. The day finished a little over twenty five cents in profit. The unrounded total is on screen. Four wins in five closes gives an eighty percent win rate. A glance at those four pale buttons alone would never have told us how close that result was."),
+    (22, post, "I've got two boots and only one broken heel. You'd give me a lovely score on the boots, but I still couldn't get the flour down the lane. Pass me the hammer."),
+    ("sum", narrator, "I wrote one more thing in the margin. The fastest winner took less than two minutes. The slowest took twenty hours. The same coin gave us a win and the largest loss, within half an hour. Tomorrow I'll look at the next actual fills before I decide what sort of day we had. Gran has already hidden the buttons."),
 ]
 extra_sheet = Image.open('episodes/2026-11-30/full-story.jpg').convert('RGB')
 fonts = "/usr/share/fonts/truetype/dejavu/DejaVuSans"
 def font(size, bold=False):
     return ImageFont.truetype(fonts + ("-Bold" if bold else "") + ".ttf", size)
 def still(scene):
-    if scene in ("chart", "entry"):
-        im = Image.new("RGB", (1280,720), "#17202a")
-        chart = Image.open(trade["entry_chart" if scene == "entry" else "exit_chart"]).convert("RGB")
-        chart.thumbnail((1192,530), Image.Resampling.LANCZOS)
-        im.paste(chart, ((1280-chart.width)//2,72+(530-chart.height)//2))
+    if isinstance(scene, str):
+        im = Image.new("RGB", (1280,720), "#12202b")
         d = ImageDraw.Draw(im)
-        d.text((48,22), "EUL / USDT    •    SHORT    /    30 NOVEMBER", font=font(24,True), fill="#efede7")
-        info = f"00:11   {trade['entry_price']:.4f}     →     00:15   {trade['exit_price']:.4f}      |      +{trade['net_return_on_notional_pct']:.2f}% after fees"
-        if scene == "entry":
-            info = f"00:11 UK    |    Entry   {trade['entry_price']:.4f} USDT"
-        d.text((48,634), info, font=font(32), fill="#f4dfaa")
+        if scene.startswith("sum"):
+            count = int(scene[3:] or len(trades))
+            d.text((52,30),"RUNNING NET RESULT  /  USDT",font=font(38,True),fill="#f4dfaa")
+            d.text((52,91),"29 Nov 08:00 to 30 Nov 08:00  •  UK time  •  closed positions",font=font(25),fill="white")
+            val = 0
+            point = (96,440)
+            d.line((65,440,1200,440),fill="#8996a3",width=2)
+            d.text((52,455),"0",font=font(22),fill="white")
+            for i,t in enumerate(trades[:count]):
+                val += t["net_usdt"]
+                new=(220+210*i,440-round(val*300))
+                color="#6dd5ae" if t["net_usdt"]>0 else "#ff826d"
+                d.line((point,new),fill=color,width=6)
+                d.ellipse((new[0]-8,new[1]-8,new[0]+8,new[1]+8),fill=color)
+                d.text((new[0],new[1]-35),f"{val:+.3f}",anchor="mm",font=font(26,True),fill="white")
+                d.text((new[0],560),t["instrument"].split("-")[0],anchor="mm",font=font(24),fill="white")
+                point=new
+            d.text((52,640),f"After {count} closes    {val:+.5f} USDT net",font=font(35,True),fill="#f4dfaa")
+            return im
+        index = int(scene[0])
+        trade = trades[index]
+        entry = scene.endswith("e")
+        chart = Image.open(trade["entry_chart" if entry else "exit_chart"]).convert("RGB")
+        chart = ImageOps.contain(chart,(1180,510),method=Image.Resampling.LANCZOS)
+        im.paste(chart, ((1280-chart.width)//2,78+(510-chart.height)//2))
+        d.text((48,20),f'{trade["instrument"]}    /    SHORT    /    {"ENTRY" if entry else "EXIT"}',font=font(30,True),fill="white")
+        stamp=trade["opened_uk" if entry else "closed_uk"]
+        info = (f'Entry {trade["entry_price"]:.6g}   |   RSI {rsi[index]:.2f}' if entry else
+                f'Exit {trade["exit_price"]:.6g}   |   {trade["net_usdt"]:+.4f} USDT net')
+        d.text((48,635),f'{stamp[8:10]} Nov   {stamp[11:19]} UK    /    {info}',font=font(31),fill="#f4dfaa")
         return im
     art, grid, index = (extra_sheet, 4, scene-9) if scene >= 9 else (sheet, 3, scene)
     row, col = divmod(index, grid)
@@ -101,7 +122,7 @@ for i,(scene,_,_) in enumerate(beats):
     img=OUT/f"{i}.png"
     still(scene).save(img)
     seg=OUT/f"{i}.mp4"
-    scale="scale=1280:720" if scene in ("entry", "chart") else f"scale=1920:1080,zoompan=z='1.025+0.045*on/{frames}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=1280x720:fps=24"
+    scale="scale=1280:720" if isinstance(scene,str) else f"scale=1920:1080,zoompan=z='1.025+0.045*on/{frames}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=1280x720:fps=24"
     run("-loop","1","-framerate","24","-i",str(img),"-vf",scale,"-frames:v",str(frames),"-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",str(seg))
     segments.append(seg)
 sf.write(OUT/"voice.wav",np.concatenate(speech),24000)
@@ -117,11 +138,11 @@ creds=Credentials(None,refresh_token=os.environ["YOUTUBE_REFRESH_TOKEN"],token_u
 yt=build("youtube","v3",credentials=creds,cache_discovery=False)
 channel,=yt.channels().list(part="contentDetails",mine=True).execute()["items"]
 assert channel["id"]=="UCzcQGgJtUl7LWv0ktffMnFg"
-title="One Boot in the Henhouse | Full Episode | The Village Trader"
+title="Four Wins, One Loss: What Was Left? | The Village Trader"
 recent=yt.playlistItems().list(part="snippet,contentDetails",playlistId=channel["contentDetails"]["relatedPlaylists"]["uploads"],maxResults=50).execute()["items"]
 existing=next((v["contentDetails"]["videoId"] for v in recent if v["snippet"]["title"]==title),None)
 if not existing:
-    body={"snippet":{"title":title,"description":"A warm egg, one muddy footprint, and a missing heel. A fictional village diary set around the verified EUL short of 30 November 2026. AI-generated stills and character voices. Trading figures are historical.","categoryId":"22","defaultLanguage":"en"},"status":{"privacyStatus":"unlisted","selfDeclaredMadeForKids":False,"containsSyntheticMedia":True}}
+    body={"snippet":{"title":title,"description":"Five exchange-confirmed closes in the 24 hours to 08:00 UK on 30 November. MELANIA, RAVE, two EUL shorts and SWARMS, with entry and exit charts and cumulative net results. Fictional village dialogue. AI-generated stills and character voices. Trading figures are historical.","categoryId":"22","defaultLanguage":"en"},"status":{"privacyStatus":"unlisted","selfDeclaredMadeForKids":False,"containsSyntheticMedia":True}}
     req=yt.videos().insert(part="snippet,status",body=body,media_body=MediaFileUpload(str(movie),mimetype="video/mp4",resumable=True))
     response=None
     while response is None:
