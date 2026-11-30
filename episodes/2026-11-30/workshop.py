@@ -128,6 +128,39 @@ def pitch_range(audio):
     low, high = np.percentile(pitches,[15,85])
     return 12*math.log2(high/low)
 
+def clean_host(audio, sr):
+    from scipy.signal import butter, sosfiltfilt, medfilt
+    from scipy.ndimage import uniform_filter1d, maximum_filter1d
+
+    def band(signal, cutoff, kind):
+        return sosfiltfilt(butter(2, cutoff, btype=kind, fs=sr, output="sos"), signal)
+
+    # Repair isolated mouth clicks while preserving longer consonant onsets.
+    middle = medfilt(audio, 5)
+    residual = audio-middle
+    floor = np.sqrt(np.maximum(uniform_filter1d(residual**2, sr//50), 0))
+    clicks = np.abs(residual) > np.maximum(0.018, 6*floor)
+    audio = np.where(clicks, middle, audio)
+    audio = band(audio, 78, "highpass")
+    body = band(audio, [350, 3200], "bandpass")
+
+    def envelope(track):
+        return np.sqrt(np.maximum(1e-12, uniform_filter1d(track**2, sr//80)))
+
+    reference = envelope(body)
+    for component, ratio, minimum in [(band(audio,200,"lowpass"),1.30,0.44),
+                                      (band(audio,4900,"highpass"),0.55,0.46)]:
+        level = envelope(component)
+        gain = np.clip(((reference*ratio+0.006)/level)**0.8, minimum, 1)
+        audio -= component*(1-uniform_filter1d(gain,sr//160))
+    # Apply a smooth peak gain envelope instead of reshaping each waveform peak.
+    for _ in range(3):
+        audio *= 10**((-13-meter.integrated_loudness(audio))/20)
+        peak = maximum_filter1d(np.abs(audio), size=sr//60)
+        gain = np.minimum(1, 0.86/np.maximum(peak, 1e-6))
+        audio *= uniform_filter1d(gain, sr//240)
+    return audio.astype(np.float32)
+
 segments=[]
 speech=[]
 for i,(scene,speaker,line) in enumerate(beats):
@@ -149,8 +182,12 @@ for i,(scene,speaker,line) in enumerate(beats):
     if not active.size:
         raise ValueError(f"Silent dialogue at turn {i+1}")
     audio = audio[max(0,active[0]-360):active[-1]+1200]
-    target = -13.0 if speaker == host else -16.8
-    for _ in range(3):
+    if speaker == host:
+        audio = clean_host(audio,sr)
+        if intelligibility(audio,line) < 0.80:
+            raise ValueError(f"Host diction degraded at turn {i+1}")
+    target = -16.8
+    for _ in range(3 if speaker != host else 0):
         level = meter.integrated_loudness(audio)
         audio = audio * 10**((target-level)/20)
         # Soften only peaks above -3 dBFS, leaving quiet syllables intact.
@@ -202,7 +239,7 @@ creds=Credentials(None,refresh_token=os.environ["YOUTUBE_REFRESH_TOKEN"],token_u
 yt=build("youtube","v3",credentials=creds,cache_discovery=False)
 channel,=yt.channels().list(part="contentDetails",mine=True).execute()["items"]
 assert channel["id"]=="UCzcQGgJtUl7LWv0ktffMnFg"
-title = "Five Wins and I Still Owe You a Coffee | The Village Trader"
+title = "Six Trades at the Bike Shop | The Village Trader"
 description = "Outside a bicycle workshop, a local YouTuber puts six actual BloFin closes to a mechanic. Five wins, one loss, +0.50723 USDT net in the 24 hours ending at 11:30 UK, 30 November 2026. Entry and exit charts and running net results included. The interview is fictional, with generated stills and synthetic dialogue using the Bill Boerst and Alba voice presets. Not financial advice."
 recent=yt.playlistItems().list(part="snippet,contentDetails",playlistId=channel["contentDetails"]["relatedPlaylists"]["uploads"],maxResults=50).execute()["items"]
 existing=next((v["contentDetails"]["videoId"] for v in recent if v["snippet"]["title"]==title),None)
