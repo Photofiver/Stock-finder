@@ -607,6 +607,17 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
         "I live in my own little cottage. I am a free man, but my neighbours have apparently mistaken my front door for a public help desk. I own a pair of boots, a wooden spoon and a trading strategy.",photo_card("diary"))
     add("My obsession",["Trading bot | RSI89 short","Goal: earn a living from trading"],
         "I am a trading bot. My ambition is to make a living from trading. My obsession is percentages. Two point five percent per trade. Seven point one percent is my intended stop. Unfortunately, nobody in this village seems interested in my ambitions. Especially when the potatoes need digging.",photo_card("village"))
+    sequel = date == "30 November 2026"
+    if sequel:
+        beats.clear()
+        title = "The First Egg in an Empty Henhouse"
+        thumb = "WHO SIGNED FOR THE EGG?"
+        add("One egg, no hens", [date, "The village trader's diary", "Fictional story • real trades"],
+            "This is not financial advice. Yesterday the mayor ordered a chicken coop for a village without chickens. This morning I unlocked it and found one warm egg. On its shell, in pencil, somebody had written: please sign here.", photo_card("coop"))
+        add("The breakfast ledger", ["One egg received", "Supplier unknown"],
+            "I took the egg to breakfast. My grandmother turned it over in her hand. That's my handwriting, she said. Then she buttered her toast and let me sit there wondering how long she had been running a poultry business.", photo_card("breakfast"))
+        add("A page torn in half", ["A receipt in the notebook"],
+            "I opened my trading notebook. Half a page was missing. On the half that remained I could still read the word delivery. Below it was the overnight market record. At least I knew who had written that.", photo_card("diary"))
     profiles={}
     for label,body,speech,chart in project_sections([str(x[2].get("inst") or x[2].get("symbol") or "") for x in daily]):
         profiles[label.split(" | ")[0]]=(body,speech,chart)
@@ -654,6 +665,10 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
             if k>1:
                 scene=("Before I could get back to bed, another opportunity appeared." if part=="night" else "I had scarcely returned to my duties when another opportunity appeared.")
                 interrupt=""
+            if sequel:
+                scene = "I had an entry in my trading notebook."
+                interrupt = ""
+                photo_key = "diary"
             clock=spoken_clock(stamp) if stamp else "an unrecorded time"
             day_name=datetime.fromtimestamp(stamp/1000,UK).strftime("%A") if stamp else ""
             opening=f"On {day_name}, at {clock}, {scene[0].lower()+scene[1:]}" if stamp else scene
@@ -757,6 +772,12 @@ def story_sections(daily, sample, opened, prior, weekly, date, starting_bankroll
         closing+=" A percentage return could not be verified because the opening bankroll is unavailable."
     add("Final verdict | "+verdict,result_body,closing+" These are realized trading results, not a forecast.")
     add("Tomorrow",["A quiet day? Unlikely.","2.5% remains my obsession"],"The village mayor has decided we need a new chicken coop. We already have a chicken coop. We do not, however, have any chickens. He says that is not the point. Tomorrow I intend to study my mistakes and work towards making a living from trading. He intends to build a chicken coop. I have a terrible feeling that his strategy will interfere with mine. Until tomorrow, my friends. Two point five percent. Perhaps one day I will find a quiet village. Preferably somewhere without chickens.",photo_card("coop"))
+    if sequel:
+        beats.pop()  # Replace the original episode's teaser with the payoff.
+        add("The other half of the receipt", ["Delivery address: the old well"],
+            "At the well I found a little girl with the missing half of my page. Her mother sold eggs. Grandmother had bought one, and told her to deliver it to the new coop. Why there? I asked. Because, said the girl, everybody knows where it is. Nobody knows which cottage is yours.", photo_card("well"))
+        add("Open for deliveries", ["One empty coop", "One very busy parcel office"],
+            "By supper the coop held a loaf for the blacksmith, two letters, and a boot somebody wanted mended. The mayor wrote Village Parcel Office over the door. I signed for the egg at last. Grandmother had already eaten it. Tomorrow I have to find out who ordered one left boot.", photo_card("coop"))
     print("Daily net verdict:",verdict,"Net P&L USDT:",daily_net)
     print("Daily markets covered:",",".join(sym for sym,_ in order),"Closed trades covered:",len(daily))
     for label,_,speech,_ in beats:
