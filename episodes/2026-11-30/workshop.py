@@ -83,8 +83,7 @@ speech=[]
 for i,(scene,speaker,line) in enumerate(beats):
     print(f"Recording turn {i+1} of {len(beats)}: {speaker}", flush=True)
     sr = voice.sample_rate
-    with torch.inference_mode():
-        audio = voice.generate_audio(voice_states[speaker], line).detach().cpu().numpy().reshape(-1)
+    audio = voice.generate_audio(voice_states[speaker], line).detach().cpu().numpy().reshape(-1)
     active = np.flatnonzero(np.abs(audio) > 0.004)
     if not active.size:
         raise ValueError(f"Silent dialogue at turn {i+1}")
