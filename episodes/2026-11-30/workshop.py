@@ -2,6 +2,9 @@
 from difflib import SequenceMatcher
 from faster_whisper import WhisperModel
 from whisper_normalizer.english import EnglishTextNormalizer
+from supertonic import TTS
+import pyloudnorm as pyln
+from scipy.signal import resample_poly
 import base64
 import io
 import time
@@ -43,16 +46,19 @@ def intelligibility(audio, line):
     transcript = " ".join(segment.text for segment in segments)
     return SequenceMatcher(None,normalize(line).split(),normalize(transcript).split(),autojunk=False).ratio()
 
-audition = "I built a trading bot and brought the results down to the bike shop. Five trades made money. Did they pay for the coffee?"
-candidates = {}
-for candidate in ("stuart_bell", "peter_yearsley", "charles"):
-    state = voice.get_state_for_audio_prompt(candidate)
-    sample = voice.generate_audio(state, audition).detach().cpu().numpy().reshape(-1)
-    candidates[candidate] = intelligibility(sample, audition)
-host = max(candidates,key=candidates.get)
-print("Host audition:",candidates,"selected",host,flush=True)
+host = "workshop host"
+host_engine = TTS(model="supertonic-3")
+host_style = host_engine.get_voice_style(voice_name="M4")
 voices = [host, "alba"]
-voice_states = {name: voice.get_state_for_audio_prompt(name) for name in voices}
+guest_state = voice.get_state_for_audio_prompt("alba")
+meter = pyln.Meter(24000)
+
+def speak(speaker, line):
+    if speaker != host:
+        return voice.generate_audio(guest_state, line).detach().cpu().numpy().reshape(-1)
+    wav, _ = host_engine.synthesize(line, voice_style=host_style, lang="en", total_steps=12, speed=0.98, silence_duration=0.19)
+    gcd = math.gcd(host_engine.sample_rate, 24000)
+    return resample_poly(np.asarray(wav).reshape(-1), 24000//gcd, host_engine.sample_rate//gcd).astype(np.float32)
 beats = [(scene,voices[who],line) for scene,who,line in [[0,0,"This isn't financial advice. I built a trading bot, started a little YouTube channel, and came down the high street with a microphone. Would you look at six trades with me? Five made money. Guess how much was left."],[1,1,"How long have I got? Because that wheel's meant to be round again by lunch. Go on, then. Five out of six sounds decent. Did it pay for the coffee you're holding?"],[2,0,"No. About half a Tether after costs. Here, I've got the receipts on my phone. From half eleven yesterday morning to half eleven today, six positions closed. By half past midnight three wins had already disappeared into one loss."],[1,1,"Right, now I'm interested. Come inside the doorway before your microphone fills up with rain. What were you actually buying? And if you've built the thing yourself, why did you let it give the money back?"],[2,0,"These were shorts. The bot opened a position that could make money if the price fell. I trade with thirty Tether, so when I say half a Tether I really do mean half. Small enough to show my mistakes in public without pretending I'm running a hedge fund."],[1,1,"Fair enough. I mend bikes for a living. If I sell a wheel and buy it back cheaper, I understand the difference. But what tells your little machine that a price has gone up far enough?"],[2,0,"I gave it one fairly particular rule. It looks at five minute candles. Every time one closes, it checks a number called relative strength. The last reading has to be below eighty nine, and the new one has to reach eighty nine or more. Two readings, in order."],[1,1,"So if it was already at ninety when you switched the thing on, it can't just jump in? Good. My nephew once bought a bike because the advert said it was the last one. It was still the last one six weeks later."],["0e",0,"Exactly. Let's take the first position that closed. Melania. One minute past one yesterday afternoon, at about four point eight six US cents. See the entry candle? That was the price the exchange actually gave us. The bot had to wait seven hours to find out what that signal was worth."],["0x",0,"Just after eight that evening, the exit came in lower, at roughly four point seven four cents. Net result, about twenty-two cents. It looks tiny on your phone, but it's a real closed trade. Now watch what happens when we put another one beside it."],["1e",1,"Hang on. The next line, Rave, starts at six minutes past three in the morning. That's earlier than your first one. You've put them backwards. I'd be looking for a new bookkeeper if my till printed that."],["1x",0,"You've spotted why I'm sorting by closing time. Rave opened before our twenty four hour window, but it closed inside it, at seven minutes past eleven last night. Nearly twenty hours in the market. The net was about twenty-four cents. That's two finished trades we can actually count."],["sum2",1,"I've got about forty-five cents so far. That's barely enough for a splash of milk. But it is up. Show me the one that got you out of bed, because you didn't come all the way down here to talk about milk."],["2e",0,"Eleven minutes past midnight. Euler, letters E U L on the chart. The first short opened at point seven six four nine. I've put the exchange chart right over our conversation so you can see the price marks yourself. Watch the clock as well as the direction this time."],["2x",0,"Fifteen minutes past. It closed at point seven four four two. Nearly thirty cents net in less than four minutes. Add that to the earlier two and you're around seventy-five cents up. Three wins. If I'd stopped recording here, the story would sound lovely."],[1,1,"And then you went back to the same one? When a customer's bell stops rattling I tend to leave it alone. Did you push a button because the first trade looked easy, or did it find another signal all by itself?"],["3e",0,"Another trade appeared in the account, on the same instrument, less than a minute after the first one closed. A fresh position, with its own entry at point seven five four. I keep the two exchange records separate. Otherwise the best bit of the story and the worst bit blur together."],["3x",0,"At just after half past midnight it closed at point eight one three nine. The price had climbed nearly eight percent against the short. Net loss, about ninety-four cents. The exchange confirms the closing price. Its record doesn't tell me which exact instruction closed that position."],["sum4",1,"There it is. Three green marks, then one red mark, and the line ends below the place it started. About nineteen cents down. If you'd told me only that three of the first four won, I'd have guessed you were ahead."],[2,0,"That's why I bring the account with me. And I wrote down the rule for adding money before I started this channel. After ten straight wins I add another ten Tether. A loss breaks the streak. Depositing money and earning money go on different lines."],["4e",1,"What's this little one at breakfast time? Swarms. You'd barely have time to unlock the shutters. The first stamp says six fifty six, and the next one says six fifty seven. Is your clock missing a digit?"],["4x",0,"One minute and thirty nine seconds from open to close. It moved roughly four percent in the short's favour. Forty-four cents net. That single trade brought the running result back above zero, to about twenty-six cents. The chart's minute bars make those seconds easy to overlook."],["5e",1,"Kaito was open while that one happened, wasn't it? Six forty in the morning. So if I follow the list from top to bottom I get the right running total, but I don't get a picture of how many things you had on at once."],["5x",0,"Exactly. Kaito stayed open until seven minutes past ten. Entry, fifteen point four five cents. Exit, fifteen point zero nine. Another quarter of a Tether net. At half eleven I closed the reporting window. Anything after that belongs in tomorrow's conversation."],["sum6",1,"So the answer to your coffee question is five wins, one loss, and just over half a Tether left over. The fast one paid more than the one that took twenty hours. And the same coin gave you both a win and the day's biggest loss."],[3,0,"You've got it. Just over fifty cents after costs. Thanks for giving a stranger with a microphone eight minutes of your morning. Tomorrow I'll bring a fresh day of trades and see who else around here will give me an honest answer."],[1,1,"Try the baker. He's open when your midnight trades go through. And take that coffee with you. If you leave it on my workbench again you're getting it back with a washer in the bottom."]]]
 # Give the running figures room to land in the conversation.
 inserts = {
@@ -114,11 +120,11 @@ speech=[]
 for i,(scene,speaker,line) in enumerate(beats):
     print(f"Recording turn {i+1} of {len(beats)}: {speaker}", flush=True)
     sr = voice.sample_rate
-    audio = voice.generate_audio(voice_states[speaker], line).detach().cpu().numpy().reshape(-1)
+    audio = speak(speaker,line)
     if speaker == host:
         score = intelligibility(audio,line)
         if score < 0.87:
-            alternate = voice.generate_audio(voice_states[speaker], line).detach().cpu().numpy().reshape(-1)
+            alternate = speak(speaker,line)
             alt_score = intelligibility(alternate,line)
             if alt_score > score:
                 audio, score = alternate, alt_score
@@ -129,6 +135,13 @@ for i,(scene,speaker,line) in enumerate(beats):
     if not active.size:
         raise ValueError(f"Silent dialogue at turn {i+1}")
     audio = audio[max(0,active[0]-360):active[-1]+1200]
+    target = -13.0 if speaker == host else -16.8
+    for _ in range(3):
+        level = meter.integrated_loudness(audio)
+        audio = audio * 10**((target-level)/20)
+        # Soften only peaks above -3 dBFS, leaving quiet syllables intact.
+        magnitude = np.abs(audio)
+        audio = np.sign(audio) * np.where(magnitude <= 0.70, magnitude, 0.70+0.15*np.tanh((magnitude-0.70)/0.15))
     pause = 2900 if line.endswith("?") else 4300
     assert sr == 24000 and len(audio) and np.isfinite(audio).all()
     frames=math.ceil((len(audio)+pause)/1000)
@@ -154,17 +167,28 @@ for i,(scene,_,_) in enumerate(beats):
 sf.write(OUT/"voice.wav",np.concatenate(speech),24000)
 (OUT/"list.txt").write_text("".join(f"file '{seg.name}'\n" for seg in segments))
 movie=OUT/"episode.mp4"
-run("-f","concat","-safe","0","-i",str(OUT/"list.txt"),"-i",str(OUT/"voice.wav"),"-map","0:v:0","-map","1:a:0","-af",f"atempo={tempo:.9f},loudnorm=I=-15:TP=-1.5:LRA=7,apad","-c:a","aac","-b:a","192k","-c:v","copy","-t",str(duration),"-movflags","+faststart",str(movie))
+run("-f","concat","-safe","0","-i",str(OUT/"list.txt"),"-i",str(OUT/"voice.wav"),"-map","0:v:0","-map","1:a:0","-af",f"atempo={tempo:.9f},alimiter=limit=0.891:level=0:latency=1,apad","-c:a","aac","-b:a","192k","-c:v","copy","-t",str(duration),"-movflags","+faststart",str(movie))
 run("-i",str(movie),"-f","null","-")
 probe=subprocess.run([ff,"-i",str(movie)],capture_output=True,text=True)
 if "Duration: 00:08:00." not in probe.stderr or "Audio:" not in probe.stderr:
     raise RuntimeError("Final MP4 did not verify as eight minutes with audio")
+decoded = subprocess.check_output([ff,"-loglevel","error","-i",str(movie),"-vn","-ac","1","-ar","24000","-f","f32le","-"])
+mixed = np.frombuffer(decoded,dtype="<f4")
+bounds = np.rint(np.cumsum([0]+[len(a) for a in speech])/tempo).astype(int)
+levels = {}
+for name in voices:
+    portions = [mixed[bounds[i]:bounds[i+1]] for i,(_,who,_) in enumerate(beats) if who == name]
+    levels[name] = meter.integrated_loudness(np.concatenate(portions))
+difference = levels[host]-levels["alba"]
+print(f"Final AAC dialogue: host {levels[host]:.1f} LUFS, mechanic {levels['alba']:.1f} LUFS, difference {difference:.1f} LU",flush=True)
+if difference < 3.0 or levels[host] < -14.5:
+    raise RuntimeError("Host too quiet in encoded mix")
 print("Verified picture and sound: 8:00",flush=True)
 creds=Credentials(None,refresh_token=os.environ["YOUTUBE_REFRESH_TOKEN"],token_uri="https://oauth2.googleapis.com/token",client_id=os.environ["YOUTUBE_CLIENT_ID"],client_secret=os.environ["YOUTUBE_CLIENT_SECRET"])
 yt=build("youtube","v3",credentials=creds,cache_discovery=False)
 channel,=yt.channels().list(part="contentDetails",mine=True).execute()["items"]
 assert channel["id"]=="UCzcQGgJtUl7LWv0ktffMnFg"
-title = "Can Six Trades Buy a Coffee? | The Village Trader"
+title = "Five Wins, One Loss. Did My Bot Make Money? | The Village Trader"
 description = "Outside a bicycle workshop, a local YouTuber puts six actual BloFin closes to a mechanic. Five wins, one loss, +0.50723 USDT net in the 24 hours ending at 11:30 UK, 30 November 2026. Entry and exit charts and running net results included. The interview is fictional, with generated stills and voices. Not financial advice."
 recent=yt.playlistItems().list(part="snippet,contentDetails",playlistId=channel["contentDetails"]["relatedPlaylists"]["uploads"],maxResults=50).execute()["items"]
 existing=next((v["contentDetails"]["videoId"] for v in recent if v["snippet"]["title"]==title),None)
