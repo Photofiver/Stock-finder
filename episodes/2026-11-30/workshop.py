@@ -44,8 +44,9 @@ def intelligibility(audio, line):
     transcript = " ".join(segment.text for segment in segments)
     return SequenceMatcher(None,normalize(line).split(),normalize(transcript).split(),autojunk=False).ratio()
 
-host = "bill_boerst"
-voices = [host, "alba"]
+host = "alba"
+mechanic = "bill_boerst"
+voices = [host, mechanic]
 voice_states = {name: voice.get_state_for_audio_prompt(name) for name in voices}
 meter = pyln.Meter(24000)
 
@@ -128,7 +129,7 @@ def pitch_range(audio):
     low, high = np.percentile(pitches,[15,85])
     return 12*math.log2(high/low)
 
-def clean_host(audio, sr):
+def clean_dialogue(audio, sr, target):
     from scipy.signal import butter, sosfiltfilt, medfilt
     from scipy.ndimage import uniform_filter1d, maximum_filter1d
 
@@ -155,7 +156,7 @@ def clean_host(audio, sr):
         audio -= component*(1-uniform_filter1d(gain,sr//160))
     # Apply a smooth peak gain envelope instead of reshaping each waveform peak.
     for _ in range(3):
-        audio *= 10**((-13-meter.integrated_loudness(audio))/20)
+        audio *= 10**((target-meter.integrated_loudness(audio))/20)
         peak = maximum_filter1d(np.abs(audio), size=sr//60)
         gain = np.minimum(1, 0.86/np.maximum(peak, 1e-6))
         audio *= uniform_filter1d(gain, sr//240)
@@ -182,17 +183,10 @@ for i,(scene,speaker,line) in enumerate(beats):
     if not active.size:
         raise ValueError(f"Silent dialogue at turn {i+1}")
     audio = audio[max(0,active[0]-360):active[-1]+1200]
+    audio = clean_dialogue(audio, sr, -13.0 if speaker == host else -16.8)
     if speaker == host:
-        audio = clean_host(audio,sr)
         if intelligibility(audio,line) < 0.80:
             raise ValueError(f"Host diction degraded at turn {i+1}")
-    target = -16.8
-    for _ in range(3 if speaker != host else 0):
-        level = meter.integrated_loudness(audio)
-        audio = audio * 10**((target-level)/20)
-        # Soften only peaks above -3 dBFS, leaving quiet syllables intact.
-        magnitude = np.abs(audio)
-        audio = np.sign(audio) * np.where(magnitude <= 0.70, magnitude, 0.70+0.15*np.tanh((magnitude-0.70)/0.15))
     pause = 2900 if line.endswith("?") else 4300
     assert sr == 24000 and len(audio) and np.isfinite(audio).all()
     frames=math.ceil((len(audio)+pause)/1000)
@@ -230,8 +224,8 @@ levels = {}
 for name in voices:
     portions = [mixed[bounds[i]:bounds[i+1]] for i,(_,who,_) in enumerate(beats) if who == name]
     levels[name] = meter.integrated_loudness(np.concatenate(portions))
-difference = levels[host]-levels["alba"]
-print(f"Final AAC dialogue: host {levels[host]:.1f} LUFS, mechanic {levels['alba']:.1f} LUFS, difference {difference:.1f} LU",flush=True)
+difference = levels[host]-levels[mechanic]
+print(f"Final AAC dialogue: host {levels[host]:.1f} LUFS, mechanic {levels[mechanic]:.1f} LUFS, difference {difference:.1f} LU",flush=True)
 if difference < 3.0 or levels[host] < -14.5:
     raise RuntimeError("Host too quiet in encoded mix")
 print("Verified picture and sound: 8:00",flush=True)
@@ -239,8 +233,8 @@ creds=Credentials(None,refresh_token=os.environ["YOUTUBE_REFRESH_TOKEN"],token_u
 yt=build("youtube","v3",credentials=creds,cache_discovery=False)
 channel,=yt.channels().list(part="contentDetails",mine=True).execute()["items"]
 assert channel["id"]=="UCzcQGgJtUl7LWv0ktffMnFg"
-title = "Six Trades at the Bike Shop | The Village Trader"
-description = "Outside a bicycle workshop, a local YouTuber puts six actual BloFin closes to a mechanic. Five wins, one loss, +0.50723 USDT net in the 24 hours ending at 11:30 UK, 30 November 2026. Entry and exit charts and running net results included. The interview is fictional, with generated stills and synthetic dialogue using the Bill Boerst and Alba voice presets. Not financial advice."
+title = "Six Trades, Five Wins and One Coffee | The Village Trader"
+description = "Outside a bicycle workshop, a local YouTuber puts six actual BloFin closes to a mechanic. Five wins, one loss, +0.50723 USDT net in the 24 hours ending at 11:30 UK, 30 November 2026. Entry and exit charts and running net results included. The interview is fictional, with generated stills and synthetic dialogue with Alba as the host and Bill Boerst as the mechanic. Not financial advice."
 recent=yt.playlistItems().list(part="snippet,contentDetails",playlistId=channel["contentDetails"]["relatedPlaylists"]["uploads"],maxResults=50).execute()["items"]
 existing=next((v["contentDetails"]["videoId"] for v in recent if v["snippet"]["title"]==title),None)
 if not existing:
