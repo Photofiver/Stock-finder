@@ -6,8 +6,8 @@ on:
     paths: ['.github/workflows/youtube_daily_report.yml', 'youtube_daily_render.py', 'youtube_daily_upload.py']
   schedule:
     # Prepare well before 06:00 London, including during British Summer Time.
-    - cron: '17 3,4,5,6 * * *'
-    - cron: '43 3,4,5 * * *'
+    - cron: '17,43 1-5 * * *'
+    - cron: '17 6,9,12,16,20 * * *'
   workflow_run:
     workflows: ['BloFin LIVE signal watch']
     types: [completed]
@@ -22,15 +22,7 @@ jobs:
     if: >-
       vars.YOUTUBE_ENABLED == 'true' &&
       (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        (contains(github.event.workflow_run.created_at, 'T03:0') ||
-         contains(github.event.workflow_run.created_at, 'T03:3') ||
-         contains(github.event.workflow_run.created_at, 'T04:0') ||
-         contains(github.event.workflow_run.created_at, 'T04:3') ||
-         contains(github.event.workflow_run.created_at, 'T05:0') ||
-         contains(github.event.workflow_run.created_at, 'T05:3') ||
-         contains(github.event.workflow_run.created_at, 'T06:0') ||
-         contains(github.event.workflow_run.created_at, 'T06:3'))))
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     # Story-replay episodes use a date marker to avoid duplicate daily uploads.
@@ -67,13 +59,13 @@ jobs:
           /tmp/youtube-check/bin/python youtube_daily_upload.py --check-existing | tee /tmp/youtube-check.log
           grep '^REPORT_EXISTS=' /tmp/youtube-check.log | tr '[:upper:]' '[:lower:]' >> "$GITHUB_OUTPUT"
       - name: Cache licensed village photographs
-        if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
+        if: steps.preflight.outputs.report_exists == 'false'
         uses: actions/cache@v4
         with:
           path: village_photos
           key: village-trader-licensed-photos-v3
       - name: Install video dependencies
-        if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
+        if: steps.preflight.outputs.report_exists == 'false'
         run: |
           set -eu
           if ! test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf; then
@@ -84,22 +76,22 @@ jobs:
           /tmp/bootstrap/bin/uv venv --python 3.12 /tmp/youtube-video
           /tmp/bootstrap/bin/uv pip install --python /tmp/youtube-video/bin/python pillow num2words kokoro-onnx soundfile imageio-ffmpeg google-api-python-client google-auth
       - name: Download and verify nine licensed photographs
-        if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
+        if: steps.preflight.outputs.report_exists == 'false'
         timeout-minutes: 4
         run: /tmp/youtube-video/bin/python -u youtube_daily_render.py --photos-only
       - name: Download narrator models
-        if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
+        if: steps.preflight.outputs.report_exists == 'false'
         timeout-minutes: 5
         run: |
           set -eu
           curl -fL --retry 2 --connect-timeout 15 --max-time 120 -o kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx
           curl -fL --retry 2 --connect-timeout 15 --max-time 120 -o voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin
       - name: Render MP4 without publishing
-        if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
+        if: steps.preflight.outputs.report_exists == 'false'
         timeout-minutes: 15
         run: /tmp/youtube-video/bin/python -u youtube_daily_render.py
       - name: Verify rendered file without storing artifacts
-        if: steps.preflight.outputs.report_exists == 'false' || github.event_name == 'push'
+        if: steps.preflight.outputs.report_exists == 'false'
         run: |
           test -s youtube_output/report.mp4
           FF=$(/tmp/youtube-video/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
