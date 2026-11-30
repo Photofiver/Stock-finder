@@ -43,6 +43,14 @@ jobs:
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
         run: python -u episodes/2026-11-30/workshop.py
 
+      - name: Keep the finished film if YouTube is unavailable
+        if: failure() && hashFiles('village_cut/episode.mp4') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Trading-Diary
+          path: village_cut/episode.mp4
+          compression-level: 0
+          retention-days: 30
       - name: Record confirmed public film link
         if: always()
         env:
