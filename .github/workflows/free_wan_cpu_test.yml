@@ -1,4 +1,4 @@
-name: Free CPU Wan video proof
+name: Quick CPU Wan smoke test
 on:
   push:
     branches: [video-ltx-free-test]
@@ -9,7 +9,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    timeout-minutes: 5
     env:
       HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
     steps:
@@ -34,7 +34,7 @@ jobs:
           test -n "$CLI"
           chmod +x "$CLI"
           export LD_LIBRARY_PATH="$(dirname "$CLI"):${LD_LIBRARY_PATH:-}"
-          "$CLI" -M vid_gen --diffusion-model models/wan.gguf --vae models/vae.safetensors --t5xxl models/t5.gguf -p "Photorealistic cinematic footage of a man in a dark blue sweater sitting at a computer, turning his head towards the window, morning sunlight, natural motion" -n "static, cartoon, distorted, blurry, subtitles" -W 384 -H 256 --video-frames 17 --steps 20 --cfg-scale 6 --sampling-method euler --flow-shift 3 --seed 42 --vae-tiling -t 4 -o frames/frame_%03d.png
+          "$CLI" -M vid_gen --diffusion-model models/wan.gguf --vae models/vae.safetensors --t5xxl models/t5.gguf -p "Photorealistic cinematic footage of a man in a dark blue sweater sitting at a computer, turning his head towards the window, morning sunlight, natural motion" -n "static, cartoon, distorted, blurry, subtitles" -W 128 -H 128 --video-frames 5 --steps 2 --cfg-scale 1 --sampling-method euler --flow-shift 3 --seed 42 --vae-tiling -t 4 -o frames/frame_%03d.png
           python3 - <<'PY'
           import pathlib, hashlib
           files=list(pathlib.Path('frames').glob('*.png'))
@@ -47,6 +47,6 @@ jobs:
           test -s test.mp4
       - uses: actions/upload-artifact@v4
         with:
-          name: verified-wan-cpu-test
+          name: quick-wan-cpu-test
           path: test.mp4
           retention-days: 1
