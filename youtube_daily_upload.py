@@ -17,7 +17,7 @@ def main():
     folder=Path("youtube_output")
     check_only = "--check-existing" in sys.argv
     now = datetime.now(ZoneInfo("Europe/London"))
-    marker = "Town Mic | Episode " + now.strftime("%Y-%m-%d")
+    marker = "Town Mic | Episode " + now.strftime("%Y-%m-%d") + " | lip-sync v2"
     meta = {} if check_only else json.loads((folder/"metadata.json").read_text())
     if not check_only and not meta["description"].startswith(marker+"\n"):
         raise SystemExit("Report date does not match the intended street interview")
