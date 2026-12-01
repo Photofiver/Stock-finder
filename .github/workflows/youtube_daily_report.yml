@@ -97,6 +97,14 @@ jobs:
           FF=$(/tmp/youtube-video/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
           "$FF" -v error -i youtube_output/report.mp4 -f null -
           echo 'MP4 decoding passed'
+      - name: Save verified MP4 for direct viewing
+        if: steps.preflight.outputs.report_exists == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-trading-diary
+          path: youtube_output/report.mp4
+          compression-level: 0
+          retention-days: 3
       - name: Upload to authorized YouTube channel
         if: github.ref == 'refs/heads/main' && steps.preflight.outputs.report_exists == 'false' && vars.YOUTUBE_ENABLED == 'true'
         env:
