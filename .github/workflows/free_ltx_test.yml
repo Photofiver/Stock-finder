@@ -1,0 +1,39 @@
+name: Free LTX video smoke test
+on:
+  push:
+    branches: [video-ltx-free-test]
+    paths: ['.github/workflows/free_ltx_test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Generate a single anonymous public Space clip
+        env:
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+        run: |
+          python -m pip install 'gradio_client>=1.10,<3'
+          python - <<'PY'
+          from gradio_client import Client
+          import shutil, pathlib
+          c = Client("Lightricks/ltx-video-distilled", token=False)
+          result = c.predict("Photorealistic cinematic close-up of a trader at a desk in a small European town, morning light, slow camera dolly, natural movement", "blurry, distorted", None, None, 512, 704, "text-to-video", 2.0, 9, 42, False, 1.0, False, api_name="/text_to_video")
+          print("Generation returned", type(result).__name__)
+          video = result[0] if isinstance(result, (tuple,list)) else result
+          if isinstance(video, dict):
+              video = video["video"]
+              if isinstance(video, dict):
+                  video = video["path"]
+          assert pathlib.Path(video).is_file()
+          shutil.copyfile(video, "test.mp4")
+          PY
+          ffprobe -v error -show_entries format=duration,size -of json test.mp4
+          ffmpeg -v error -i test.mp4 -f null -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ltx-free-test
+          path: test.mp4
+          retention-days: 1
