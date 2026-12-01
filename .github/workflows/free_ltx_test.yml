@@ -15,7 +15,7 @@ jobs:
         env:
           HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
         run: |
-          python -m pip install 'gradio_client>=1.10,<3'
+          python -m pip install 'gradio_client>=1.10,<3' imageio-ffmpeg
           python - <<'PY'
           from gradio_client import Client
           import shutil, pathlib
@@ -30,8 +30,10 @@ jobs:
           assert pathlib.Path(video).is_file()
           shutil.copyfile(video, "test.mp4")
           PY
-          ffprobe -v error -show_entries format=duration,size -of json test.mp4
-          ffmpeg -v error -i test.mp4 -f null -
+          test -s test.mp4
+          FF=$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
+          "$FF" -hide_banner -i test.mp4 -map 0:v:0 -f null -
+          echo 'Verified video decoded successfully'
       - uses: actions/upload-artifact@v4
         with:
           name: ltx-free-test
