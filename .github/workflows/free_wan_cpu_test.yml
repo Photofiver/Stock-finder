@@ -1,0 +1,52 @@
+name: Free CPU Wan video proof
+on:
+  push:
+    branches: [video-ltx-free-test]
+    paths: ['.github/workflows/free_wan_cpu_test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+    steps:
+      - name: Download public CPU executable and model weights
+        run: |
+          set -euo pipefail
+          free -h
+          df -h .
+          mkdir -p models frames sd
+          curl -fL --retry 2 'https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1171-f93d45b/sd-master-f93d45b-bin-Linux-Ubuntu-26.04-x86_64.zip' -o sd.zip
+          echo '5de9be3cd6375f122d72890110d848db69757d798b20b75c9c1c80c6d5910ab4  sd.zip' | sha256sum -c -
+          unzip -q sd.zip -d sd
+          curl -fL --retry 2 'https://huggingface.co/off-grid-ai/Wan2.1-T2V-1.3B-GGUF/resolve/main/Wan2.1-T2V-1.3B-calibrated-Q4_K_S.gguf' -o models/wan.gguf
+          curl -fL --retry 2 'https://huggingface.co/off-grid-ai/Video-Companions-GGUF/resolve/main/umt5-xxl-encoder-Q4_K_M.gguf' -o models/t5.gguf
+          curl -fL --retry 2 'https://huggingface.co/off-grid-ai/Video-Companions-GGUF/resolve/main/wan_2.1_vae.safetensors' -o models/vae.safetensors
+          python3 -m venv /tmp/video
+          /tmp/video/bin/pip install imageio-ffmpeg
+      - name: Generate actual new video on CPU
+        run: |
+          set -euo pipefail
+          CLI=$(find "$PWD/sd" -type f -name sd-cli -print -quit)
+          test -n "$CLI"
+          chmod +x "$CLI"
+          export LD_LIBRARY_PATH="$(dirname "$CLI"):${LD_LIBRARY_PATH:-}"
+          "$CLI" -M vid_gen --diffusion-model models/wan.gguf --vae models/vae.safetensors --t5xxl models/t5.gguf -p "Photorealistic cinematic footage of a man in a dark blue sweater sitting at a computer, turning his head towards the window, morning sunlight, natural motion" -n "static, cartoon, distorted, blurry, subtitles" -W 384 -H 256 --video-frames 17 --steps 20 --cfg-scale 6 --sampling-method euler --flow-shift 3 --seed 42 --vae-tiling -t 4 -o frames/frame_%03d.png
+          python3 - <<'PY'
+          import pathlib, hashlib
+          files=list(pathlib.Path('frames').glob('*.png'))
+          assert len(files)>1, files
+          assert len({hashlib.sha256(f.read_bytes()).digest() for f in files})>1, 'identical frames'
+          PY
+          FF=$(/tmp/video/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')
+          "$FF" -hide_banner -framerate 16 -pattern_type glob -i 'frames/*.png' -c:v libx264 -pix_fmt yuv420p -movflags +faststart test.mp4
+          "$FF" -v error -xerror -i test.mp4 -map 0:v:0 -f null -
+          test -s test.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-wan-cpu-test
+          path: test.mp4
+          retention-days: 1
