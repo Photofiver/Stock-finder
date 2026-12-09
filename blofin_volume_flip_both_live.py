@@ -969,7 +969,8 @@ def _by_ts(bars, close_ms):
 
 def _rsi89_timed_exit_rsi(bot, pos, bars, expected_close_ms):
     """Evaluate only the 16th close after the fill; never catch up late."""
-    if (pos.get("rsi89_short_entry") is not True
+    if (pos.get("rsi89_timed_exit_v1") is not True
+            or pos.get("rsi89_short_entry") is not True
             or pos.get("tp_sl_mode") != RSI89_TP_ONLY_MODE
             or str(pos.get("side") or "").upper() != "SHORT"):
         return None
@@ -2141,6 +2142,8 @@ def _open_one(bot, state, sig, instruments):
         "signal_snapshot":dict(sig,pre_order_quote=quote),
         "strategy":STRATEGY,
         "rsi89_short_entry": bool(rsi89_short_entry),
+        # Only positions entered by this version are eligible for the new exit.
+        "rsi89_timed_exit_v1": bool(rsi89_short_entry),
         "hold_policy":("PIVOT_5M_CLOSE_BREAK" if sig.get("pivot_tunnel_entry") else HOLD_POLICY),
         "pivot_tunnel":sig.get("pivot_tunnel_info"),
         "last_same_volume":sig["signal_volume"],
@@ -2583,6 +2586,10 @@ def run(bot, state, top200, tickers, instruments, expected_close_ms, wait_for_co
             continue
         rsi89_fixed = (pos.get("rsi89_short_entry") is True
                        and pos.get("tp_sl_mode") == RSI89_TP_ONLY_MODE)
+        if rsi89_fixed and pos.get("rsi89_timed_exit_v1") is not True:
+            # Grandfather open RSI89 positions; retain their original broker TP/SL.
+            pos["last_checked_signal_close_ms"] = int(expected_close_ms)
+            continue
         if int(pos.get("signal_close_ms") or 0)>=expected_close_ms:
             continue
         if int(pos.get("last_checked_signal_close_ms") or 0)>=expected_close_ms:
