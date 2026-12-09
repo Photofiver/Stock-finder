@@ -28,6 +28,9 @@ from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 STRATEGY = "VOLUME_FLIP_BOTH_5M_V1"
 PIVOT_ENABLED = os.getenv("LIVE_PIVOT_TUNNEL_ENABLED", "false").strip().lower() == "true"
 SHORT_RSI_TRIGGER = 89.0
+RSI89_TIMED_EXIT_BAR = 16
+RSI89_TIMED_EXIT_RSI = 75.37
+RSI89_TIMED_EXIT_REASON = "RSI89 EXIT: closed 5m candle #16 RSI14 >= 75.37"
 RSI89_SHORT_ONLY_NEW_ENTRIES = True  # Disable all new legacy LONG/tunnel entries; preserve existing positions.
 RSI89_TP_ONLY_MODE = "RSI89_SHORT_TP_ONLY"
 RSI89_TP_GROSS_PCT = Decimal("0.025")  # User-selected 2.5% gross TP for new RSI89 SHORT entries.
@@ -962,6 +965,29 @@ def _by_ts(bars, close_ms):
         valid[ts] = (o, h, l, c, v)
     return valid
 
+
+
+def _rsi89_timed_exit_rsi(bot, pos, bars, expected_close_ms):
+    """Evaluate only the 16th close after the fill; never catch up late."""
+    if (pos.get("rsi89_timed_exit_v1") is not True
+            or pos.get("rsi89_short_entry") is not True
+            or pos.get("tp_sl_mode") != RSI89_TP_ONLY_MODE
+            or str(pos.get("side") or "").upper() != "SHORT"):
+        return None
+    opened = int(pos.get("opened_ms") or 0)
+    target = (opened // FIVE + RSI89_TIMED_EXIT_BAR) * FIVE
+    if opened <= 0 or expected_close_ms != target:
+        return None
+    if not 0 <= int(bot.now_ms()) - target <= min(bot.SIGNAL_MAX_AGE_MS, AGE_MAX_MS):
+        return None
+    rows = _by_ts(bars, target)
+    starts = range(target - 200 * FIVE, target, FIVE)
+    if any(ts not in rows for ts in starts):
+        return None
+    rsi = bot.rsi_wilder([{"c": rows[ts][3]} for ts in starts], 14)[-1]
+    if rsi is None or not math.isfinite(float(rsi)):
+        return None
+    return float(rsi)
 
 
 def _readonly_entry_indicators(bars, signal_close_ms, side, signal_price):
@@ -2116,6 +2142,8 @@ def _open_one(bot, state, sig, instruments):
         "signal_snapshot":dict(sig,pre_order_quote=quote),
         "strategy":STRATEGY,
         "rsi89_short_entry": bool(rsi89_short_entry),
+        # Only positions entered by this version are eligible for the new exit.
+        "rsi89_timed_exit_v1": bool(rsi89_short_entry),
         "hold_policy":("PIVOT_5M_CLOSE_BREAK" if sig.get("pivot_tunnel_entry") else HOLD_POLICY),
         "pivot_tunnel":sig.get("pivot_tunnel_info"),
         "last_same_volume":sig["signal_volume"],
@@ -2281,6 +2309,28 @@ def _emergency_close_unprotected(bot, state, inst, broker_rows=None):
         return False
 
 
+def _validate_volume_close_identity(row, pos):
+    signed = Decimal(str(row["positions"]))
+    original = Decimal(str(pos.get("filled_size") or pos.get("size") or "0"))
+    if not signed.is_finite() or not original.is_finite() or original <= 0:
+        raise ValueError("missing verified original size or broker quantity")
+    if signed == 0:
+        raise ValueError("broker quantity is zero")
+    broker_side = "LONG" if signed > 0 else "SHORT"
+    if str(row.get("positionSide") or "").lower() != "net":
+        raise ValueError("position mode is not net")
+    if str(row.get("marginMode") or "").lower() != "isolated":
+        raise ValueError("margin mode is not isolated")
+    if broker_side != str(pos.get("side") or "").upper():
+        raise ValueError("broker side differs from tracked position")
+    if abs(signed) > original:
+        raise ValueError("broker size exceeds originally verified fill")
+    broker_created = int(row.get("createTime") or 0)
+    opened_ms = int(pos.get("opened_ms") or 0)
+    if broker_created and opened_ms and broker_created > opened_ms + 120000:
+        raise ValueError("broker position was reopened since bot entry")
+
+
 def _reconcile_pending_volume_closes(bot, state, broker_rows, scan):
     """Retry a pending *close only* after a fresh account-side broker snapshot.
 
@@ -2307,26 +2357,7 @@ def _reconcile_pending_volume_closes(bot, state, broker_rows, scan):
             continue
         row = rows[0]
         try:
-            from decimal import Decimal
-            signed = Decimal(str(row["positions"]))
-            original = Decimal(str(pos.get("filled_size") or pos.get("size") or "0"))
-            if not signed.is_finite() or not original.is_finite() or original <= 0:
-                raise ValueError("missing verified original size or broker quantity")
-            if signed == 0:
-                raise ValueError("broker quantity is zero")
-            broker_side = "LONG" if signed > 0 else "SHORT"
-            if str(row.get("positionSide") or "").lower() != "net":
-                raise ValueError("position mode is not net")
-            if str(row.get("marginMode") or "").lower() != "isolated":
-                raise ValueError("margin mode is not isolated")
-            if broker_side != str(pos.get("side") or "").upper():
-                raise ValueError("broker side differs from tracked position")
-            if abs(signed) > original:
-                raise ValueError("broker size exceeds originally verified fill")
-            broker_created = int(row.get("createTime") or 0)
-            opened_ms = int(pos.get("opened_ms") or 0)
-            if broker_created and opened_ms and broker_created > opened_ms + 120000:
-                raise ValueError("broker position was reopened since bot entry")
+            _validate_volume_close_identity(row, pos)
         except (TypeError, ValueError, ArithmeticError) as exc:
             scan["rejections"].append({"inst":inst,
                 "reason":"PENDING_EXIT_BROKER_IDENTITY_MISMATCH",
@@ -2348,6 +2379,7 @@ def _reconcile_pending_volume_closes(bot, state, broker_rows, scan):
         try:
             bot._run_for_tracked_position(
                 state, inst, bot.close_tracked_position,
+                RSI89_TIMED_EXIT_REASON if pos.get("rsi16_exit_trigger") else
                 "RECOVERED VOLUME EXIT: broker-verified pending close")
             # record_closed may leave position tracked while exchange
             # history is pending. Do not permit new entries until flat.
@@ -2552,9 +2584,10 @@ def run(bot, state, top200, tickers, instruments, expected_close_ms, wait_for_co
             continue
         if pos.get("exit_pending"):
             continue
-        if (pos.get("rsi89_short_entry") is True
-                and pos.get("tp_sl_mode") == RSI89_TP_ONLY_MODE):
-            # No automatic volume/pivot/time exit for RSI89; broker frozen TP/SL.
+        rsi89_fixed = (pos.get("rsi89_short_entry") is True
+                       and pos.get("tp_sl_mode") == RSI89_TP_ONLY_MODE)
+        if rsi89_fixed and pos.get("rsi89_timed_exit_v1") is not True:
+            # Grandfather open RSI89 positions; retain their original broker TP/SL.
             pos["last_checked_signal_close_ms"] = int(expected_close_ms)
             continue
         if int(pos.get("signal_close_ms") or 0)>=expected_close_ms:
@@ -2565,7 +2598,33 @@ def run(bot, state, top200, tickers, instruments, expected_close_ms, wait_for_co
         if not bars or int(bot.bar_close_ms(bars[-1])) != expected_close_ms:
             scan["rejections"].append({"inst":inst,"reason":"NO_CONFIRMED_EXIT_CANDLE"})
             continue
-        if pos.get("second_bounce_exit"):
+        if rsi89_fixed:
+            rsi = _rsi89_timed_exit_rsi(bot, pos, bars, expected_close_ms)
+            if rsi is None or rsi < RSI89_TIMED_EXIT_RSI:
+                pos["last_checked_signal_close_ms"] = int(expected_close_ms)
+                continue
+            if inst in unprotected:
+                scan["rejections"].append({"inst": inst, "reason": "RSI16_PROTECTION_UNCERTAIN"})
+                continue
+            try:
+                fresh = [row for row in bot.get_open_positions()
+                         if str(row.get("instId") or "") == inst]
+                if len(fresh) != 1:
+                    raise ValueError("broker position absent or ambiguous")
+                _validate_volume_close_identity(fresh[0], pos)
+                if not pos.get("filled_size") or not int(fresh[0].get("createTime") or 0):
+                    raise ValueError("missing verified fill or broker position timestamp")
+                if abs(int(fresh[0]["createTime"]) - int(pos["opened_ms"])) > AGE_MAX_MS:
+                    raise ValueError("broker timestamp differs from tracked fill")
+                if not 0 <= int(bot.now_ms()) - expected_close_ms <= min(bot.SIGNAL_MAX_AGE_MS, AGE_MAX_MS):
+                    raise ValueError("signal expired during broker check")
+            except Exception as exc:
+                scan["rejections"].append({"inst": inst, "reason": "RSI16_CLOSE_NOT_VERIFIED",
+                                           "error": f"{type(exc).__name__}: {exc}"[:200]})
+                continue
+            pos["rsi16_exit_trigger"] = {"close_ms": int(expected_close_ms), "rsi14": rsi}
+            should_close, new_volume = True, pos.get("last_same_volume")
+        elif pos.get("second_bounce_exit"):
             should_close = second_boundary_bounce(pos, _by_ts(bars,expected_close_ms),expected_close_ms)
             new_volume = pos.get("last_same_volume")
         elif pos.get("pivot_tunnel"):
@@ -2618,7 +2677,8 @@ def run(bot, state, top200, tickers, instruments, expected_close_ms, wait_for_co
             try:
                 bot._run_for_tracked_position(
                     state,inst,bot.close_tracked_position,
-                    ("PIVOT TUNNEL EXIT: 5m close beyond confirmed swing"
+                    (RSI89_TIMED_EXIT_REASON if rsi89_fixed else
+                     "PIVOT TUNNEL EXIT: 5m close beyond confirmed swing"
                      if pos.get("pivot_tunnel") else
                      "LEGACY VOLUME: GREEN vol > last RED" if legacy else
                      "VOLUME EXIT: opposite candle vol > opening signal candle vol"))
