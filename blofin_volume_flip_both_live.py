@@ -1184,8 +1184,18 @@ def entry_signal(bot, bars, expected_close_ms):
     }
 
 
+def _rsi89_cross_up(previous, current):
+    """Require a fresh upward crossing on two consecutive closed 5m candles."""
+    try:
+        before, now = float(previous), float(current)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return (math.isfinite(before) and math.isfinite(now)
+            and 0 <= before < SHORT_RSI_TRIGGER <= now <= 100)
+
+
 def short_rsi89_signal(bot, bars, expected_close_ms, rank, inst):
-    """SHORT whenever the latest fully closed 5m RSI14 is strictly above 89."""
+    """SHORT only when closed 5m RSI14 crosses 89 upward from below."""
     ts = int(expected_close_ms) - FIVE
     rows = _by_ts(bars, int(expected_close_ms))
     recent = []
@@ -1199,7 +1209,7 @@ def short_rsi89_signal(bot, bars, expected_close_ms, rank, inst):
     recent.reverse()
     rsi = bot.rsi_wilder(recent, 14)
     previous, current = rsi[-2], rsi[-1]
-    if current is None or not (math.isfinite(float(current)) and float(current) > SHORT_RSI_TRIGGER):
+    if not _rsi89_cross_up(previous, current):
         return None
     candle = rows[ts]
     mean20 = _previous20_mean(rows, ts)
@@ -1351,11 +1361,13 @@ def _readonly_rsi89_top200_audit(top200, confirmed, expected_close_ms, scan,
                     else:
                         current = float(current)
                         record["rsi89_gap_points"] = round(SHORT_RSI_TRIGGER - current, 8)
-                        record["rsi89_trigger"] = current > SHORT_RSI_TRIGGER
+                        record["rsi89_trigger"] = _rsi89_cross_up(before, current)
                         if record["rsi89_trigger"]:
                             record["reason"] = (
                                 "RSI89_ABOVE_ENTRY_PLACED" if inst in entered
                                 else "RSI89_ABOVE_NO_ENTRY")
+                        elif current >= SHORT_RSI_TRIGGER:
+                            record["reason"] = "RSI89_WAIT_FRESH_CROSS"
                         else:
                             record["reason"] = "RSI89_NOT_REACHED"
         except Exception as exc:
@@ -2036,6 +2048,10 @@ def _open_one(bot, state, sig, instruments):
     if not (0 <= bot.now_ms()-int(sig["signal_close_ms"]) <= min(bot.SIGNAL_MAX_AGE_MS, AGE_MAX_MS)):
         return False
     if rsi89_short_entry:
+        previous_attempt = (state.get("volume_long_order_attempts") or {}).get(inst) or {}
+        if int(previous_attempt.get("signal_close_ms") or 0) >= int(sig["signal_close_ms"]):
+            sig["preorder_rejection"] = "RSI89_SIGNAL_ALREADY_USED"
+            return False
         btc_gate = sig.get("btc15_entry_gate") or {}
         if (btc_gate.get("allowed") is not True
                 or btc_gate.get("close_ms") != int(sig["signal_close_ms"])):
@@ -2452,7 +2468,7 @@ def run(bot, state, top200, tickers, instruments, expected_close_ms, wait_for_co
         print(f"{entry_label}: duplicate scan skipped")
         return
     scan={"strategy":STRATEGY,"entry_strategy":entry_mode,
-          "entry_rule":"CLOSED_5M_RSI14_GT_89" if entry_mode == "RSI89_SHORT" else "LEGACY",
+          "entry_rule":"CLOSED_5M_RSI14_CROSS_UP_89" if entry_mode == "RSI89_SHORT" else "LEGACY",
           "selection_priority":"SIGNAL_VOLUME_DIV_PREVIOUS_20_BAR_MEAN_DESC",
           "entry_volume_trend_filter":"DAY_UK_DOMINANT_COLOUR_VOLUME",
           "entry_price_tunnel_filter":("FOUR_CONFIRMED_PRICE_PIVOTS"
@@ -2766,7 +2782,7 @@ def run(bot, state, top200, tickers, instruments, expected_close_ms, wait_for_co
                 continue
             if RSI89_SHORT_ONLY_NEW_ENTRIES:
                 # Existing LONG positions retain broker TP/SL and original exits.
-                # New entries use only RSI14 > 89 SHORT with broker TP 2.5% / SL 6.5%.
+                # New entries require an upward RSI14 cross of 89 on closed 5m bars.
                 continue
             tunnel = evaluate_tunnel(
                 rows, expected_close_ms, int(pivot_restart.get(inst) or 0))
@@ -2776,7 +2792,7 @@ def run(bot, state, top200, tickers, instruments, expected_close_ms, wait_for_co
             # SHORT enters on the second confirmed UPPER pivot.
             side = tunnel["tunnel_direction"]
             if side != "LONG":
-                # SHORT enters exclusively with RSI14 above 89.
+                # SHORT enters exclusively on a fresh upward RSI14 cross of 89.
                 continue
             entry_anchors = (tunnel.get("lower_anchors") or [] if side == "LONG"
                              else tunnel.get("upper_anchors") or [])

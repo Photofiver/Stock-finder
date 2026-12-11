@@ -94,7 +94,7 @@ class TestShortRsi89(unittest.TestCase):
     def setUp(self):
         self.bot = SimpleNamespace(rsi_wilder=live.rsi_wilder)
 
-    def test_rsi_above_89_qualifies_short_without_volume_or_tunnel_gate(self):
+    def test_fresh_rsi_cross_qualifies_short_without_volume_or_tunnel_gate(self):
         closes = [100 + i * 0.05 for i in range(70)] + [103.3, 104.3]
         bars = candle_data(closes)
         close_ms = len(bars) * strategy.FIVE
@@ -104,31 +104,52 @@ class TestShortRsi89(unittest.TestCase):
         self.assertTrue(sig["rsi89_short_entry"])
         self.assertLess(sig["rsi14_previous"], 89)
         self.assertGreater(sig["rsi14"], 89)
-        # The next fully closed candle may qualify even if RSI remains above 89.
-        # A second position in the same coin is prevented by the live account gate.
+        # Remaining above 89 is not a fresh signal, even after closing the trade.
         more = candle_data(closes + [104.35])
         another = strategy.short_rsi89_signal(
             self.bot, more, len(more) * strategy.FIVE, 17, "TEST-USDT")
-        self.assertIsNotNone(another)
-        self.assertGreater(another["rsi14"], 89)
+        self.assertIsNone(another)
 
-    def test_already_above_89_is_eligible_without_upward_cross(self):
+    def test_already_above_89_is_not_eligible_without_upward_cross(self):
         bars = candle_data([100 + i * 0.05 for i in range(25)])
         bot = SimpleNamespace(rsi_wilder=lambda rows, period:
                               [None] * (len(rows)-2) + [90.1, 91.2])
         sig = strategy.short_rsi89_signal(
             bot, bars, len(bars) * strategy.FIVE, 1, "TEST-USDT")
-        self.assertIsNotNone(sig)
-        self.assertGreater(sig["rsi14_previous"], 89)
-        self.assertGreater(sig["rsi14"], 89)
+        self.assertIsNone(sig)
 
-    def test_exactly_89_and_below_do_not_qualify(self):
+    def test_no_cross_from_above_to_exactly_89_or_below(self):
         bars = candle_data([100 + i * 0.05 for i in range(25)])
         for last_rsi in (89.0, 88.99):
             bot = SimpleNamespace(rsi_wilder=lambda rows, period:
                                   [None] * (len(rows)-2) + [90.1, last_rsi])
             self.assertIsNone(strategy.short_rsi89_signal(
                 bot, bars, len(bars) * strategy.FIVE, 1, "TEST-USDT"))
+
+    def test_fresh_cross_boundary_and_rearm(self):
+        bars = candle_data([100 + i * 0.05 for i in range(25)])
+        for before, current, allowed in [(88.99, 89.0, True), (89.0, 90.0, False),
+                                         (90.0, 88.5, False), (88.5, 91.0, True),
+                                         (None, 95.0, False), (float("nan"), 91.0, False)]:
+            with self.subTest(before=before, current=current):
+                bot = SimpleNamespace(rsi_wilder=lambda rows, period:
+                                      [None] * (len(rows)-2) + [before, current])
+                sig = strategy.short_rsi89_signal(
+                    bot, bars, len(bars) * strategy.FIVE, 1, "TEST-USDT")
+                self.assertEqual(sig is not None, allowed)
+
+    def test_same_cross_cannot_be_used_twice_after_close(self):
+        close_ms = 100 * strategy.FIVE
+        bot = SimpleNamespace(now_ms=lambda: close_ms + 30_000,
+            SIGNAL_MAX_AGE_MS=120_000, get_tracked_positions=lambda s: {},
+            get_open_positions=Mock(), risk_stop_active=lambda s: False)
+        state = {"volume_long_order_attempts": {"TEST-USDT": {
+            "signal_close_ms": close_ms, "status": "TRACKED"}}}
+        sig = {"side": "SHORT", "inst": "TEST-USDT", "rsi89_short_entry": True,
+               "signal_close_ms": close_ms}
+        self.assertFalse(strategy._open_one(bot, state, sig, {}))
+        self.assertEqual(sig["preorder_rejection"], "RSI89_SIGNAL_ALREADY_USED")
+        bot.get_open_positions.assert_not_called()
 
     def test_never_use_unclosed_future_candle(self):
         closes = [100 + i * 0.05 for i in range(70)] + [103.3, 104.3]
