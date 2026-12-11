@@ -1,5 +1,6 @@
 """Offline RSI89-only SHORT signal and one-time risk reset tests."""
 import unittest
+from unittest.mock import Mock
 from decimal import Decimal
 from types import SimpleNamespace
 import blofin_live_hourly as live
@@ -19,6 +20,74 @@ def candle_data(closes):
             "v": 100 + i,
         })
     return result
+
+
+class TestRsi89Btc15EntryGate(unittest.TestCase):
+    close_ms = 100 * strategy.FIVE
+
+    def market_rows(self, last, confirmation="1"):
+        return [
+            [str(self.close_ms - i * strategy.FIVE), "100", "110", "90",
+             str(last if i == 1 else (100 if i == 4 else 103)),
+             "1", "1", "1", confirmation if i == 1 else "1"]
+            for i in range(1, 5)
+        ]
+
+    def test_positive_flat_negative_and_future(self):
+        for price, allowed, reason in [(101, True, "PASS"), (100, True, "PASS"),
+                                        (99, False, "BTC15_NEGATIVE")]:
+            with self.subTest(price=price):
+                future = [str(self.close_ms), "100", "110", "90",
+                          "1", "1", "1", "1", "1"]
+                api = Mock(return_value=[future] + self.market_rows(price))
+                bot = SimpleNamespace(now_ms=lambda: self.close_ms + 30_000, market_get=api)
+                result = strategy._rsi89_btc15_entry_gate(bot, self.close_ms)
+                self.assertEqual((result["allowed"], result["reason"], result["return_pct"]),
+                                 (allowed, reason, price - 100))
+                api.assert_called_once_with("/api/v1/market/candles",
+                    {"instId": "BTC-USDT", "bar": "5m", "limit": "8"})
+
+    def test_missing_unconfirmed_duplicate_invalid_or_failed_data(self):
+        good = self.market_rows(101)
+        for data in [good[1:], self.market_rows(101, "0"), good + good[:1],
+                     self.market_rows("NaN"), RuntimeError("unavailable")]:
+            with self.subTest(data=data):
+                api = (Mock(side_effect=data) if isinstance(data, Exception)
+                       else Mock(return_value=data))
+                bot = SimpleNamespace(now_ms=lambda: self.close_ms + 30_000, market_get=api)
+                result = strategy._rsi89_btc15_entry_gate(bot, self.close_ms)
+                self.assertFalse(result["allowed"])
+                self.assertEqual(result["reason"], "BTC15_CONFIRMED_DATA_UNAVAILABLE")
+
+    def test_order_path_blocks_negative_missing_and_stale_gate(self):
+        bot = SimpleNamespace(now_ms=lambda: self.close_ms + 30_000,
+            SIGNAL_MAX_AGE_MS=120_000, get_tracked_positions=lambda s: {},
+            get_open_positions=Mock(), risk_stop_active=lambda s: False)
+        for gate, reason in [
+            ({"allowed": False, "reason": "BTC15_NEGATIVE", "close_ms": self.close_ms},
+             "BTC15_NEGATIVE"),
+            (None, "BTC15_CONFIRMED_DATA_UNAVAILABLE"),
+            ({"allowed": True, "reason": "PASS", "close_ms": self.close_ms - strategy.FIVE},
+             "BTC15_CONFIRMED_DATA_UNAVAILABLE"),
+        ]:
+            with self.subTest(gate=gate):
+                sig = {"side": "SHORT", "inst": "ABC-USDT", "rsi89_short_entry": True,
+                       "signal_close_ms": self.close_ms, "btc15_entry_gate": gate}
+                self.assertFalse(strategy._open_one(bot, {}, sig, {"ABC-USDT": {"ok": True}}))
+                self.assertEqual(sig["preorder_rejection"], reason)
+        bot.get_open_positions.assert_not_called()
+
+    def test_current_gate_allows_existing_broker_checks_to_run(self):
+        broker = Mock(return_value=[{"instId": "UNTRACKED-USDT"}])
+        bot = SimpleNamespace(now_ms=lambda: self.close_ms + 30_000,
+            SIGNAL_MAX_AGE_MS=120_000, get_tracked_positions=lambda s: {},
+            get_open_positions=broker, risk_stop_active=lambda s: False)
+        sig = {"side": "SHORT", "inst": "ABC-USDT", "rsi89_short_entry": True,
+               "signal_close_ms": self.close_ms, "btc15_entry_gate": {
+                   "allowed": True, "reason": "PASS", "close_ms": self.close_ms}}
+        self.assertFalse(strategy._open_one(bot, {}, sig, {"ABC-USDT": {"ok": True}}))
+        self.assertNotIn("preorder_rejection", sig)
+        broker.assert_called_once_with()
 
 
 class TestShortRsi89(unittest.TestCase):
