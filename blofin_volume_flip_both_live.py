@@ -10,7 +10,8 @@ Qualified means each candle volume <= its own prior 20-bar mean.
 Exit on any CLOSED opposite-color candle volume > the OPENING signal
 candle volume, WITHOUT a volume-average filter; next 5m scan.
 
-No BTC/price/DI/3-4x filters. For NEW entries, broker TP and SL are
+New RSI89 SHORTs require nonnegative BTC-USDT momentum over 15m.
+For volume-tunnel entries, broker TP and SL are
 the two straight volume-tunnel price lines fixed at the entry signal.
 Existing positions retain their previously confirmed TP/SL policy.
 Existing legacy red-volume LONG positions retain their original exit.
@@ -965,6 +966,37 @@ def _by_ts(bars, close_ms):
         valid[ts] = (o, h, l, c, v)
     return valid
 
+
+
+def _rsi89_btc15_entry_gate(bot, close_ms):
+    """Compare BTC's latest confirmed 5m close with the close 15m earlier."""
+    result = {"allowed": False, "reason": "BTC15_CONFIRMED_DATA_UNAVAILABLE",
+              "close_ms": close_ms, "return_pct": None}
+    if close_ms % FIVE or close_ms > bot.now_ms():
+        return result
+    expected = set(range(close_ms - 4 * FIVE, close_ms, FIVE))
+    try:
+        rows = bot.market_get("/api/v1/market/candles", {
+            "instId": "BTC-USDT", "bar": "5m", "limit": "8",
+        })
+        closes = {}
+        for row in rows:
+            ts = int(row[0])
+            if ts not in expected or len(row) < 9 or str(row[8]) != "1":
+                continue
+            price = Decimal(str(row[4]))
+            if ts in closes or not price.is_finite() or price <= 0:
+                return result
+            closes[ts] = price
+        if set(closes) != expected:
+            return result
+        latest, earlier = closes[close_ms - FIVE], closes[close_ms - 4 * FIVE]
+        result.update(allowed=latest >= earlier,
+                      reason="PASS" if latest >= earlier else "BTC15_NEGATIVE",
+                      return_pct=float((latest / earlier - 1) * 100))
+    except Exception as exc:
+        result["error_type"] = type(exc).__name__
+    return result
 
 
 def _rsi89_timed_exit_rsi(bot, pos, bars, expected_close_ms):
@@ -2003,6 +2035,14 @@ def _open_one(bot, state, sig, instruments):
         return False
     if not (0 <= bot.now_ms()-int(sig["signal_close_ms"]) <= min(bot.SIGNAL_MAX_AGE_MS, AGE_MAX_MS)):
         return False
+    if rsi89_short_entry:
+        btc_gate = sig.get("btc15_entry_gate") or {}
+        if (btc_gate.get("allowed") is not True
+                or btc_gate.get("close_ms") != int(sig["signal_close_ms"])):
+            reason = btc_gate.get("reason")
+            sig["preorder_rejection"] = ("BTC15_NEGATIVE" if reason == "BTC15_NEGATIVE"
+                                         else "BTC15_CONFIRMED_DATA_UNAVAILABLE")
+            return False
     meta = instruments.get(inst)
     if not meta:
         return False
@@ -2806,6 +2846,14 @@ def run(bot, state, top200, tickers, instruments, expected_close_ms, wait_for_co
         scan["matched"] = len(matches)
         scan["candidates"] = matches[:20]
         scan["status"] = "NO_MATCH" if not matches else "MATCHES_NO_ENTRY"
+        if any(sig.get("rsi89_short_entry") for sig in matches):
+            btc_gate = _rsi89_btc15_entry_gate(bot, int(expected_close_ms))
+            scan["btc15_entry_gate"] = btc_gate
+            print(f"{entry_label}: BTC15 entry gate {btc_gate['reason']} "
+                  f"(return_pct={btc_gate['return_pct']})")
+            for sig in matches:
+                if sig.get("rsi89_short_entry"):
+                    sig["btc15_entry_gate"] = btc_gate
         for sig in matches:
             if scan["status"].startswith("UNCERTAIN"):
                 break
