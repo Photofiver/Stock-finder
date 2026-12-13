@@ -1,0 +1,47 @@
+name: Median 100 days read only
+on:
+  push:
+    branches: [research/median-100d-20261213]
+    paths: ['.github/workflows/median100.yml','research/median100/**']
+permissions:
+  contents: read
+jobs:
+  collect:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0,1,2,3,4,5]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: research/median100
+          persist-credentials: false
+      - run: python3 research/median100/fetch.py ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-${{ matrix.part }}
+          path: bars
+          retention-days: 2
+          compression-level: 0
+  compare:
+    runs-on: ubuntu-latest
+    needs: collect
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: research/median100
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: market-*
+          merge-multiple: true
+          path: bars
+      - run: python3 -m pip install numpy && python3 research/median100/compare.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: median-results
+          path: results.csv
+          retention-days: 14
