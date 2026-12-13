@@ -1,0 +1,25 @@
+name: Public CVD archive check
+on:
+  push:
+    branches: [research/cvd-check-20261213]
+    paths: ['.github/workflows/cvd-once.yml','research/cvd_read.py']
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /research/cvd_read.py
+            /blofin_live_state.json
+      - run: python3 research/cvd_read.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-1m-candles
+          path: public_bars.json
+          retention-days: 1
