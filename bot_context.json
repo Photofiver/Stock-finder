@@ -1,6 +1,6 @@
 {
   "description": "Current BloFin LIVE bot context. Read this file first before re-reading full code or trade history.",
-  "generated_utc": "2026-12-12T19:05:43.570629+00:00",
+  "generated_utc": "2026-12-13T08:00:18.699992+00:00",
   "instructions_for_future_analysis": [
     "Read bot_context.json first; use SHA256 checks to tell if code has changed.",
     "Only re-read source files if code hash or task scope requires it.",
@@ -11,36 +11,10 @@
   ],
   "last_known_state": {
     "bankroll_start_usdt": "20",
-    "current_bankroll_estimated_usdt": "20.12704671198839",
-    "fees_usdt": -13.326497558298707,
-    "gross_realized_pnl_usdt": -12.789888215995402,
+    "current_bankroll_estimated_usdt": "19.45900469598839",
+    "fees_usdt": -13.356619574298707,
+    "gross_realized_pnl_usdt": -13.427808215995402,
     "last_12_trades": [
-      {
-        "closed_utc": "2026-12-11T08:43:29.233000+00:00",
-        "exit_reason": "external close",
-        "gross_pnl_usdt": 0.3256,
-        "inst": "AT-USDT",
-        "net_pnl_usdt": 0.310459072,
-        "opened_utc": "2026-12-11T08:41:03.413000+00:00",
-        "order_book_confirmed": null,
-        "order_book_directional_pct": null,
-        "rank": 1,
-        "result": "WIN",
-        "side": "SHORT"
-      },
-      {
-        "closed_utc": "2026-12-11T08:50:14.914000+00:00",
-        "exit_reason": "external close",
-        "gross_pnl_usdt": 0.32032,
-        "inst": "AT-USDT",
-        "net_pnl_usdt": 0.305042848,
-        "opened_utc": "2026-12-11T08:46:08.601000+00:00",
-        "order_book_confirmed": null,
-        "order_book_directional_pct": null,
-        "rank": 1,
-        "result": "WIN",
-        "side": "SHORT"
-      },
       {
         "closed_utc": "2026-12-11T08:54:03.863000+00:00",
         "exit_reason": "external close",
@@ -170,10 +144,36 @@
         "rank": 28,
         "result": "WIN",
         "side": "SHORT"
+      },
+      {
+        "closed_utc": "2026-12-13T02:22:59.499000+00:00",
+        "exit_reason": "external close",
+        "gross_pnl_usdt": 0.31248,
+        "inst": "1000000MOG-USDT",
+        "net_pnl_usdt": 0.297701184,
+        "opened_utc": "2026-12-13T01:56:06.968000+00:00",
+        "order_book_confirmed": null,
+        "order_book_directional_pct": null,
+        "rank": 18,
+        "result": "WIN",
+        "side": "SHORT"
+      },
+      {
+        "closed_utc": "2026-12-13T03:57:07.530000+00:00",
+        "exit_reason": "external close",
+        "gross_pnl_usdt": -0.9504,
+        "inst": "XDP-USDT",
+        "net_pnl_usdt": -0.9657432,
+        "opened_utc": "2026-12-13T03:46:05.147000+00:00",
+        "order_book_confirmed": null,
+        "order_book_directional_pct": null,
+        "rank": 173,
+        "result": "LOSS",
+        "side": "SHORT"
       }
     ],
-    "last_live_scan_utc": "2026-12-12T19:00:00+00:00",
-    "last_run_utc": "2026-12-12T19:01:01.815000+00:00",
+    "last_live_scan_utc": "2026-12-13T07:55:00+00:00",
+    "last_run_utc": "2026-12-13T07:55:59.210000+00:00",
     "last_scan_rejections": [
       {
         "inst": "HUMA-USDT",
@@ -263,15 +263,22 @@
     "last_scan_status": "RANK_NOT_ALLOWED_TRY_NEXT",
     "lifetime_counters": {
       "flat": 0,
-      "losses": 704,
-      "total": 1236,
+      "losses": 705,
+      "total": 1238,
       "unverified": 4,
-      "wins": 528
+      "wins": 529
     },
-    "net_realized_pnl_usdt": -26.11638577429413,
-    "open_positions": [],
+    "net_realized_pnl_usdt": -26.78442779029413,
+    "open_positions": [
+      {
+        "hold_policy": "VOLUME_FLIP_BOTH_NO_TPSL",
+        "inst": "UNI-USDT",
+        "opened_utc": "2026-12-13T02:26:06.538000+00:00",
+        "side": "SHORT"
+      }
+    ],
     "risk_stop_triggered": false,
-    "trade_history_records": 1230
+    "trade_history_records": 1232
   },
   "live_strategy": {
     "additional_entry_filters": [
@@ -348,7 +355,7 @@
     }
   ],
   "provenance": {
-    "latest_live_run_utc": "2026-12-12T19:01:01.815000+00:00",
+    "latest_live_run_utc": "2026-12-13T07:55:59.210000+00:00",
     "main_strategy_file": "blofin_ma10_ma20_live.py",
     "note": "Trading parameters reflect the live workflow and source code at generation. Last run may precede generation.",
     "repository": "Photofiver/Stock-finder",
