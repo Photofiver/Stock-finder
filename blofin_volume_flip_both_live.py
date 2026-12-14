@@ -10,7 +10,7 @@ Qualified means each candle volume <= its own prior 20-bar mean.
 Exit on any CLOSED opposite-color candle volume > the OPENING signal
 candle volume, WITHOUT a volume-average filter; next 5m scan.
 
-New RSI89 SHORTs require nonnegative BTC-USDT momentum over 15m.
+The optional BTC-USDT 15m entry filter for new RSI89 SHORTs is disabled.
 For volume-tunnel entries, broker TP and SL are
 the two straight volume-tunnel price lines fixed at the entry signal.
 Existing positions retain their previously confirmed TP/SL policy.
@@ -29,6 +29,7 @@ from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 STRATEGY = "VOLUME_FLIP_BOTH_5M_V1"
 PIVOT_ENABLED = os.getenv("LIVE_PIVOT_TUNNEL_ENABLED", "false").strip().lower() == "true"
 SHORT_RSI_TRIGGER = 89.0
+RSI89_BTC15_ENTRY_GATE_ENABLED = False
 RSI89_TIMED_EXIT_BAR = 16
 RSI89_TIMED_EXIT_RSI = 75.37
 RSI89_TIMED_EXIT_REASON = "RSI89 EXIT: closed 5m candle #16 RSI14 >= 75.37"
@@ -2052,13 +2053,14 @@ def _open_one(bot, state, sig, instruments):
         if int(previous_attempt.get("signal_close_ms") or 0) >= int(sig["signal_close_ms"]):
             sig["preorder_rejection"] = "RSI89_SIGNAL_ALREADY_USED"
             return False
-        btc_gate = sig.get("btc15_entry_gate") or {}
-        if (btc_gate.get("allowed") is not True
-                or btc_gate.get("close_ms") != int(sig["signal_close_ms"])):
-            reason = btc_gate.get("reason")
-            sig["preorder_rejection"] = ("BTC15_NEGATIVE" if reason == "BTC15_NEGATIVE"
-                                         else "BTC15_CONFIRMED_DATA_UNAVAILABLE")
-            return False
+        if RSI89_BTC15_ENTRY_GATE_ENABLED:
+            btc_gate = sig.get("btc15_entry_gate") or {}
+            if (btc_gate.get("allowed") is not True
+                    or btc_gate.get("close_ms") != int(sig["signal_close_ms"])):
+                reason = btc_gate.get("reason")
+                sig["preorder_rejection"] = ("BTC15_NEGATIVE" if reason == "BTC15_NEGATIVE"
+                                             else "BTC15_CONFIRMED_DATA_UNAVAILABLE")
+                return False
     meta = instruments.get(inst)
     if not meta:
         return False
@@ -2862,7 +2864,7 @@ def run(bot, state, top200, tickers, instruments, expected_close_ms, wait_for_co
         scan["matched"] = len(matches)
         scan["candidates"] = matches[:20]
         scan["status"] = "NO_MATCH" if not matches else "MATCHES_NO_ENTRY"
-        if any(sig.get("rsi89_short_entry") for sig in matches):
+        if RSI89_BTC15_ENTRY_GATE_ENABLED and any(sig.get("rsi89_short_entry") for sig in matches):
             btc_gate = _rsi89_btc15_entry_gate(bot, int(expected_close_ms))
             scan["btc15_entry_gate"] = btc_gate
             print(f"{entry_label}: BTC15 entry gate {btc_gate['reason']} "
