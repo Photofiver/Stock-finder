@@ -1,0 +1,95 @@
+name: Research RSI multi-timeframe read-only
+on:
+  push:
+    branches: [research/rsi-mtf-20261214]
+    paths: ['.github/workflows/research_rsi_mtf_20261214.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Compare confirmed historical RSI against realised trades
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.parse, time, math, collections, concurrent.futures, statistics, threading
+          def get(url):
+              for attempt in range(3):
+                  try:
+                      req=urllib.request.Request(url,headers={'User-Agent':'RSI-readonly-research'})
+                      with urllib.request.urlopen(req, timeout=18) as res:
+                          return json.load(res)
+                  except Exception as e:
+                      if attempt==2: raise
+                      time.sleep(1+attempt)
+          state=get('https://raw.githubusercontent.com/Photofiver/Stock-finder/refs/heads/research/rsi-mtf-20261214/blofin_live_state.json')
+          rows=[t for t in state['trade_history'] if t.get('side')=='SHORT' and t.get('signal_snapshot',{}).get('rsi89_short_entry') is True and isinstance(t.get('net_pnl_usdt'),(float,int)) and t['signal_snapshot'].get('rsi14_previous',100)<89<=t['signal_snapshot'].get('rsi14',0) and t.get('signal_close_ms')]
+          rows.sort(key=lambda t:t['opened_ms'])
+          rows=list({t['history_id']:t for t in rows}.values())
+          print('BASELINE',len(rows),flush=True)
+          grouped=collections.defaultdict(list)
+          for i,t in enumerate(rows): grouped[t['inst']].append((i,t['signal_close_ms']))
+          def wilder(closes):
+              if len(closes)<100: return None
+              d=[b-a for a,b in zip(closes,closes[1:])]
+              g=sum(max(x,0) for x in d[:14])/14; l=sum(max(-x,0) for x in d[:14])/14
+              prev=None
+              for x in d[14:]:
+                  prev=100*g/(g+l) if g+l else 50
+                  g=(13*g+max(x,0))/14; l=(13*l+max(-x,0))/14
+              return (100*g/(g+l) if g+l else 50,prev)
+          def task(inst, bar, step, pairs):
+              result={}; errors=[]
+              pending=sorted(pairs,key=lambda p:p[1],reverse=True)
+              while pending:
+                  i,t=pending[0]; end=t//step*step
+                  try:
+                      url='https://openapi.blofin.com/api/v1/market/candles?'+urllib.parse.urlencode({'instId':inst,'bar':bar,'limit':1440,'after':end})
+                      raw=get(url)
+                      if str(raw.get('code'))!='0': raise ValueError(str(raw.get('code'))+':'+str(raw.get('msg')))
+                      candles={int(x[0]):float(x[4]) for x in raw['data'] if len(x)>=9 and str(x[-1])=='1' and int(x[0])+step<=end}
+                      if not candles: raise ValueError('no confirmed candles')
+                      def get_rsi(ts):
+                          last=ts//step*step-step
+                          closes=[]
+                          for k in range(180):
+                              if last-k*step not in candles: break
+                              closes.append(candles[last-k*step])
+                          return wilder(closes[::-1])
+                      keep=[]
+                      for k,ts in pending:
+                          val=get_rsi(ts)
+                          if val is not None: result[k]=val
+                          else: keep.append((k,ts))
+                      if len(keep)==len(pending):
+                          errors.append('insufficient contiguous history')
+                      pending=[p for p in keep if p[0]!=i]
+                  except Exception as e:
+                      errors.append(type(e).__name__+': '+str(e)[:160]); pending=pending[1:]
+                  time.sleep(.18)
+              return bar,result,errors
+          tf={'15m':900000,'30m':1800000,'1H':3600000,'4H':14400000}
+          vals={b:{} for b in tf}; failures=collections.Counter()
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+              futures=[ex.submit(task,inst,b,step,pairs) for b,step in tf.items() for inst,pairs in grouped.items()]
+              for n,f in enumerate(concurrent.futures.as_completed(futures),1):
+                  b,v,err=f.result(); vals[b].update(v); failures.update(err)
+                  if n%40==0: print('PROGRESS',n,'/',len(futures),{b:len(v) for b,v in vals.items()},flush=True)
+          def stats(indices):
+              p=[rows[i]['net_pnl_usdt'] for i in indices]
+              return {'n':len(p),'win':sum(x>0 for x in p),'loss':sum(x<0 for x in p),'pnl':round(sum(p),5),'mean':round(statistics.mean(p),5) if p else None}
+          cut=int(len(rows)*.7)
+          def split(ids): return {'all':stats(ids),'train':stats([i for i in ids if i<cut]),'test':stats([i for i in ids if i>=cut])}
+          report={'baseline':split(list(range(len(rows)))),'timeframes':{},'errors':dict(failures),'test_start':rows[cut]['opened_ms']}
+          for bar, v in vals.items():
+              covered=sorted(v); w=[v[i][0] for i in covered if rows[i]['net_pnl_usdt']>0]; l=[v[i][0] for i in covered if rows[i]['net_pnl_usdt']<0]
+              out={'coverage':split(covered),'mean_rsi_win':round(statistics.mean(w),3) if w else None,'mean_rsi_loss':round(statistics.mean(l),3) if l else None,'bins':{},'filters':{}}
+              for low,high in [(0,50),(50,60),(60,70),(70,80),(80,90),(90,101)]:
+                  out['bins'][f'{low}-{high}']=stats([i for i in covered if low<=v[i][0]<high])
+              for name,fn in [('RSI>=70',lambda r,p:r>=70),('RSI>=80',lambda r,p:r>=80),('RSI>=90',lambda r,p:r>=90),('RSI<70',lambda r,p:r<70),('RSI falling',lambda r,p:r<p),('RSI rising',lambda r,p:r>p),('RSI>=70 and falling',lambda r,p:r>=70 and r<p)]:
+                  out['filters'][name]={'keep':split([i for i in covered if fn(*v[i])]),'skip':split([i for i in covered if not fn(*v[i])])}
+              report['timeframes'][bar]=out
+          print('RSI_MTF_RESULT '+json.dumps(report,separators=(',',':')),flush=True)
+          PY
