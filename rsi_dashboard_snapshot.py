@@ -12,7 +12,28 @@ TRADE_FIELDS = (
     "strategy", "result",
 )
 POSITION_FIELDS = ("inst", "side", "opened_ms", "notional_usdt", "tp", "sl", "protection_status")
-SIGNAL_FIELDS = ("rsi14", "rsi", "rsi89_short_entry")
+SIGNAL_FIELDS = (
+    "rsi14", "rsi", "rsi89_short_entry", "rsi14_previous",
+    "macd_dif", "macd_dea", "macd_hist", "macd_hist_previous",
+    "stoch_k", "stoch_d", "stoch_k_previous", "stoch_d_previous",
+    "sma10", "sma20", "atr14_pct", "obv_delta_5", "signal_volume",
+    "signal_mean20_prev", "volume_strength_20", "signal_close_ms", "close",
+)
+
+
+def public_signal(signal):
+    result = {key: signal[key] for key in SIGNAL_FIELDS
+              if isinstance(signal.get(key), (int, float))}
+    levels = signal.get("sr_levels")
+    if isinstance(levels, dict):
+        for name in ("support", "resistance"):
+            values = levels.get(name)
+            if isinstance(values, list):
+                result[name] = [v for v in values if isinstance(v, (int, float))]
+    btc = signal.get("btc15_entry_gate")
+    if isinstance(btc, dict) and isinstance(btc.get("return_pct"), (int, float)):
+        result["btc15_return_pct"] = btc["return_pct"]
+    return result
 ROOT_FIELDS = (
     "realized_pnl_usdt", "bankroll_pnl_baseline_usdt", "bankroll_start_usdt",
     "bankroll_streak_bonus_usdt", "bankroll_streak_last_award_ms", "last_run_ms", "last_scan_close_ms",
@@ -39,7 +60,7 @@ def main():
         trade = compact(record, TRADE_FIELDS)
         signal = record.get("signal_snapshot")
         if isinstance(signal, dict):
-            trade["signal_snapshot"] = compact(signal, SIGNAL_FIELDS)
+            trade["signal_snapshot"] = public_signal(signal)
         history.append(trade)
     source_positions = state.get("positions") or {}
     positions = {}
@@ -50,7 +71,7 @@ def main():
             pos = compact(record, POSITION_FIELDS)
             signal = record.get("signal_snapshot")
             if isinstance(signal, dict):
-                pos["signal_snapshot"] = compact(signal, SIGNAL_FIELDS)
+                pos["signal_snapshot"] = public_signal(signal)
             positions[str(key)] = pos
     last_scan = state.get("volume_long_last_scan") or {}
     if not isinstance(last_scan, dict):
