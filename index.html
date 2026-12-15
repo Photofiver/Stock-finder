@@ -113,6 +113,20 @@ dialog meter{width:100%;height:20px}
  #world .leaf{line-height:1.25}
  #world .branch{line-height:1.25}
 }
+</style><style>.strips{margin-bottom:18px;--name:100px;background:#091526;border:1px solid #2a405b;border-radius:13px;padding:6px 9px 9px}
+.strips .stripTop,.strips .thinLines button{display:grid!important;grid-template-columns:var(--name) minmax(0,1fr);align-items:center;gap:0;width:100%;background:transparent!important;color:#d5e5fa!important;padding:0!important;border:0!important;border-bottom:1px solid #213147!important;border-radius:0!important;text-align:left!important;font:500 12px/1 system-ui!important;margin:0}
+.strips .thinLines button[hidden]{display:none!important}
+.strips .thinLines button[aria-pressed=true]{background:#1e3856!important;color:#fff!important}
+.strips .thinLines button:hover{background:#193049!important}
+.strips .thinLines button span{padding-left:4px}
+.strips .stripTop div{display:flex;justify-content:space-between}
+.strips .stripTop{font-size:11px!important;height:24px;color:#a9bfd4!important}
+.strips canvas{display:block;width:100%;height:24px;touch-action:pan-y pinch-zoom}
+.thinLines{position:relative}
+.thinLines:after{content:'';position:absolute;inset:0 0 0 var(--name);pointer-events:none;background:linear-gradient(to right,transparent calc(var(--cursor) - 1px),#fff9 calc(var(--cursor) - 1px),#fff9 calc(var(--cursor) + 1px),transparent calc(var(--cursor) + 1px)),repeating-linear-gradient(90deg,#87adcc28 0px,#87adcc28 1px,transparent 1px,transparent 25%)}
+.stripInfo{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:8px;font-size:13px;font-variant-numeric:tabular-nums}
+.stripInfo strong{margin-right:auto}
+@media(max-width:500px){.strips{--name:76px;padding:4px}.strips canvas{height:21px}.strips .thinLines button{font-size:11px!important}}
 </style></head>
 <body>
 <main class="app">
@@ -144,26 +158,75 @@ dialog meter{width:100%;height:20px}
 <section id="comparison">
  <div class="panel-head"><h2>Wygrane i przegrane</h2><select id="comparePeriod" aria-label="Okres zamknięcia pozycji"><option value="all">Cała historia</option><option value="30d">30 dni</option><option value="7d">7 dni</option><option value="3d">3 dni</option><option value="24h">24 godziny</option></select></div>
  <div id="counts"></div>
- <p id="coverage"></p>
- <p id="storageInfo">Do dodatkowych wykresów pobierz świece z BloFin. Wyniki zapiszą się w tej przeglądarce. Brakujące pozycje możesz sprawdzić ponownie.</p><button id="moreData" hidden></button>
+ <style>
+#profiles{background:linear-gradient(145deg,#0a1626,#0c1320);border:1px solid #36506b;margin:14px 0 18px;padding:clamp(10px,1.5vw,20px);border-radius:18px;scroll-margin-top:10px}
+#profiles h2{font-size:clamp(19px,2.5vw,27px);letter-spacing:-.6px}
+#profiles .caption{color:#86c8ff;font-weight:700;font-size:11px;letter-spacing:1px}
+#profiles .lifeHead,.lifeLegend,.rangeHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.lifeLegend{justify-content:flex-start;gap:6px 18px;font-size:13px;margin:6px 0}
+#profiles .lifeHead select{max-width:100%;min-width:0}
+#profiles .lifeHead label{max-width:100%;font-size:12px;color:#b7c5d7}
+#profiles .lifeHead label select{display:block;width:100%;font-size:13px;margin:4px 0}
+#profiles #singlePick{flex:1 1 260px;min-width:0}
+#profiles .lifeHelp{font-size:12px;color:#b6c6de}
+.lifeGrid{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.lifeCard{min-width:0;background:#101f32;border:1px solid #263c54;border-radius:13px;padding:12px;font-variant-numeric:tabular-nums}
+.lifeCard header{display:flex;justify-content:space-between;align-items:baseline;padding:0;margin:0 0 7px;border:0;gap:4px}
+.lifeCard header strong{font-size:15px}
+.lifeCard header small{color:#aabed4;font-size:11px}
+.lifeCard canvas{width:100%;height:129px;display:block;touch-action:pan-y pinch-zoom;cursor:crosshair}
+.lifeCard .numbers{display:flex;justify-content:space-between;gap:3px 8px;flex-wrap:wrap;font-weight:700;font-size:13px}
+.lifeCard .numbers small{color:#b0bfd3;font-weight:400}
+.lifeRuler{position:sticky;top:0;background:#0a1626f7;z-index:2;padding:10px 0 6px;border-bottom:1px solid #3a5068;margin-bottom:10px}
+.lifeRuler input{width:100%;accent-color:#79ddff;display:block;height:24px;margin:2px 0}
+.rangeHead{font-size:12px;color:#b7c7dd}
+.rangeHead b{color:white}
+#signalsDialog{width:min(860px,96vw)}
+#signalsDialog .lifeGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#signalsDialog .lifeRuler{top:-16px;padding-top:12px}
+#signalsDialog form{position:sticky;top:0;z-index:4}
+#signalsDialog .rangeHead{padding-right:26px}
+#profiles [hidden],#signalsDialog [hidden]{display:none}
+@media(max-width:970px){.lifeGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:660px){.lifeGrid,#signalsDialog .lifeGrid{grid-template-columns:1fr}.lifeCard{padding:10px}#profiles .lifeHead label{width:100%}.lifeRuler{padding-top:5px}.lifeLegend{font-size:12px}.lifeCard canvas{height:120px}}
+</style>
+<section id="profiles" aria-labelledby="lifeHeading">
+<div class="caption">21 WYKRESÓW · ŚWIECE 5 MIN</div>
+<h2 id="lifeHeading">Od wejścia do zamknięcia</h2>
+<div class="lifeHead">
+<label>Widok<select id="lifeMode"><option value="both">Wygrane i przegrane</option><option value="win">Tylko wygrane</option><option value="loss">Tylko przegrane</option><option value="one">Pojedyncza pozycja</option></select></label>
+<label hidden id="singlePick">Pozycja<select id="lifeTrade"></select></label>
+<label>Wskaźniki<select id="lifeFamily"></select></label>
+</div>
+<p id="storageInfo" class="lifeHelp"></p><button id="moreData" hidden></button><p id="lifeSource" role="status">Wczytywanie przebiegów…</p>
+<div id="lifeView"></div>
+<p class="lifeHelp">Każda pozycja trwa inaczej. W porównaniu 50% to połowa jej czasu. Przy każdym punkcie bierzemy ostatnią zamkniętą świecę 5 min. Pierwszy odczyt pochodzi sprzed wejścia lub z chwili wejścia. Wybierz „Pojedyncza pozycja”, żeby zobaczyć rzeczywiste godziny.</p>
+<details><summary>Co oznaczają liczby i przerwy?</summary>
+<p>W nawiasach podajemy liczbę odczytów. Brak potwierdzonego poziomu wsparcia lub oporu pozostawia przerwę. W gotowym podsumowaniu pokazujemy medianę od 5 odczytów. Transakcje bez zamkniętej świecy po wejściu mają tylko punkt startowy i nie wchodzą do porównania przebiegów.</p>
+<p>Wykresy odtwarzamy ze świec BloFin. Cena to zmiana względem ostatniego zamknięcia przy wejściu. MACD i histogram podajemy w procentach ceny, SMA jako odchylenie od ceny. OBV to zmiana z pięciu świec. Wolumen jest w kontraktach. Poprzedni odczyt pochodzi z wcześniejszej świecy 5 min.</p>
+<p>Podział według końcowego wyniku pokazuje różnice historyczne. W chwili otwarcia późniejszy przebieg był nieznany.</p>
+</details>
+</section>
+<details id="minuteSection"><summary>Wykresy według minut · od −15 do +60 min</summary><p id="coverage"></p>
+ 
  <div><label><input id="sameSet" type="checkbox"> Porównaj tylko pozycje z RSI, MFI i ceną do +15 min</label></div><p id="finding"></p>
  <style>
-#profiles{margin:18px 0;padding:clamp(10px,1.6vw,20px);border:1px solid #36526d;border-radius:17px;background:#091423;scroll-margin-top:10px}
-#profiles .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:12px 0}
-#profiles label{font-size:12px;color:#bdcee1;min-width:0;flex:1 1 180px}
-#profiles select{display:block;width:100%;margin-top:4px;font-size:13px;min-width:0}
-#profiles .pick{flex:2 1 280px}
+#profilesMinute{margin:18px 0;padding:clamp(10px,1.6vw,20px);border:1px solid #36526d;border-radius:17px;background:#091423;scroll-margin-top:10px}
+#profilesMinute .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:12px 0}
+#profilesMinute label{font-size:12px;color:#bdcee1;min-width:0;flex:1 1 180px}
+#profilesMinute select{display:block;width:100%;margin-top:4px;font-size:13px;min-width:0}
+#profilesMinute .pick{flex:2 1 280px}
 #profileCanvas{display:block;width:100%;height:350px;cursor:crosshair;touch-action:pan-y pinch-zoom}
-#profiles input{width:100%;accent-color:#73cfff}
+#profilesMinute input{width:100%;accent-color:#73cfff}
 #profileStats{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px;background:#14273d;border-radius:12px;font-variant-numeric:tabular-nums}
 #profileStats strong{flex-basis:100%}
-#profiles .legend{font-size:13px;display:flex;gap:12px;flex-wrap:wrap}
-#profiles .note{font-size:12px;color:#a4b9d3}
-#profiles button{padding:7px 10px;font-size:12px}
-@media(max-width:600px){#profileCanvas{height:310px}#profiles label{flex:1 1 115px}#profiles select{padding:8px 4px}}
+#profilesMinute .legend{font-size:13px;display:flex;gap:12px;flex-wrap:wrap}
+#profilesMinute .note{font-size:12px;color:#a4b9d3}
+#profilesMinute button{padding:7px 10px;font-size:12px}
+@media(max-width:600px){#profileCanvas{height:310px}#profilesMinute label{flex:1 1 115px}#profilesMinute select{padding:8px 4px}}
 </style>
-<section id="profiles" aria-labelledby="profileTitle">
-<h2 id="profileTitle">Wszystkie transakcje na jednym wykresie</h2>
+<section id="profilesMinute" aria-labelledby="profileTitle">
+<h2 id="profileTitle">Porównanie w wybranej minucie</h2>
 <p>Każda cienka linia łączy wskaźniki jednej pozycji w wybranym momencie. Grube linie pokazują mediany grup.</p>
 <div class="controls">
 <label>Wynik<select id="profileGroup"><option value="all">Wszystkie</option><option value="1">Wygrane</option><option value="-1">Przegrane</option><option value="0">Zerowe</option></select></label>
@@ -178,7 +241,7 @@ dialog meter{width:100%;height:20px}
 <label for="profileTime">Czas względem wejścia · <b id="profileWhen"></b></label>
 <input type="range" id="profileTime" min="0" max="15" value="3">
 <p class="note">Dotknij osi, by odczytać liczby. Wyżej oznacza większą wartość na tle innych pozycji dla tego wskaźnika. Skala percentylowa jest liczona osobno dla każdej osi i chwili, przed filtrem wyniku. Przerwy oznaczają brak danych.</p>
-<a href="#moreData" id="profileLoad">Pobierz dane pozostałych wskaźników ↑</a>
+<a href="#moreData" id="profileLoad">Pobieranie danych ↑</a>
 </section>
 <label for="compareTime">Wspólny kursor · <b id="minute"></b></label>
  <input type="range" id="compareTime" min="0" max="15" value="6">
@@ -196,7 +259,7 @@ dialog meter{width:100%;height:20px}
  <p>Linie pokazują mediany dla pozycji z dodatnim i ujemnym wynikiem netto po prowizjach. Zero na osi czasu to ostatnie zamknięcie świecy 5 min przed wejściem lub w chwili wejścia. Cena pokazuje zmianę procentową od tego zamknięcia, bez odwracania znaku dla SHORT.</p>
  <p>RSI 14 mierzy dynamikę ceny, MFI 14 uwzględnia też wolumen. Oba są obliczane ze świec BloFin. Kursor pokazuje liczbę dostępnych odczytów w każdej grupie. Po zamknięciu pozycji kolejne odczyty wypadają z porównania. Późniejsze różnice mogą wynikać z tego, które pozycje pozostały otwarte.</p>
  <p>O podziale decyduje końcowy wynik. Różnice po wejściu nie są sygnałem znanym przy otwarciu ani dowodem przyczyny wygranej.</p></details>
- <div class="resultTabs" id="jumpResults"></div>
+ </details><div class="resultTabs" id="jumpResults"></div>
 </section>
 <section id="atlas" aria-label="Interaktywna mapa wyników">
  <div class="toolbar"><b>Mapa · USDT</b><time id="clock"></time><button id="motion">Pauza</button><button id="minus" aria-label="Oddal">−</button><button id="fit">100%</button><button id="plus" aria-label="Przybliż">+</button></div>
@@ -268,17 +331,17 @@ dialog meter{width:100%;height:20px}
  <form method="dialog"><button aria-label="Zamknij wykres">×</button></form>
  <h2 id="instrument"></h2>
  <p id="signalStatus" role="status"></p>
- <div id="signalBody" hidden>
+ <div id="singleView"></div><details id="signalBody" hidden><summary>Rozjazdy RSI, MFI i zmiany ceny</summary>
   <select aria-label="Porównanie wskaźników" id="compare"><option value="m">RSI i MFI · 15 min</option><option value="c">RSI i cena · 15 min</option></select>
   <strong id="signalNote"></strong>
-  <small><span style="color:#54dcef">RSI</span> i <span style="color:#c49bff">MFI</span> (0–100) · cena poniżej · złote punkty oznaczają początki rozjazdów</small>
+  <small><span style="color:#54dcef">RSI</span> i <span style="color:#c49bff">MFI</span> (0–100) · zmiana ceny poniżej · złote punkty oznaczają początki rozjazdów</small>
   <div id="plot"></div>
   <input id="signalRange" type="range" min="0" aria-label="Wybierz świecę">
   <div id="moment"></div><div id="readings"></div>
   <button id="prevSignal" type="button">‹ Poprzedni</button> <button id="nextSignal" type="button">Następny ›</button>
   <p>Rozjazd zaczyna się, gdy jedna wartość rośnie, a druga spada względem odczytu sprzed trzech świec. Kolejne takie odczyty tworzą jeden okres.</p>
   <p>RSI mierzy dynamikę ceny, a MFI uwzględnia też wolumen. Obliczenia z zamknięć 5 min zaczynają się od ostatniej świecy przed wejściem. Mogą się różnić od sygnału bota w chwili zlecenia.</p>
- </div>
+ </details>
 </dialog>
 <script>
 'use strict';
@@ -299,7 +362,7 @@ let busy=false;
 const STEP=300000;
 function indicatorButton(t){
  const key=[t.inst,t.opened??t.opened_ms,t.closed??0].join('|');
- return savedPanel(t)+'<button type="button" class="signals" data-key="'+safe(key)+'">Wskaźniki i rozjazdy · 5 min ›</button>';
+ return savedPanel(t)+'<button type="button" class="signals" data-key="'+safe(key)+'">21 wskaźników · pełen przebieg ›</button>';
 }
 async function candlesFor(inst,start,end,signal){
  const rows=new Map();
@@ -353,7 +416,7 @@ function indicators(bars,start){
 }
 function drawSignals(rows){
  const price=$('compare').value==='c',key=price?'c':'m';
- const value=(v,k)=>v==null?'—':k==='c'?v.toLocaleString('pl-PL',{maximumSignificantDigits:9}):f(v);
+ const value=(v,k)=>v==null?'—':k==='c'?f(v,4)+'%':f(v);
  const events=[];
  let active=false,missing=false;
  rows.forEach((b,i)=>{
@@ -382,7 +445,7 @@ function drawSignals(rows){
    const a=rows[i-3],b=rows[i];
    $('cursorLine').setAttribute('transform','translate('+x(i)+' 0)');
    $('moment').textContent=(a?fmtDate(a.time)+' → ':'')+fmtDate(b.time)+' UK';
-   $('readings').innerHTML=['r','m','c'].map((k,j)=>'<div><b>'+['RSI 14','MFI 14','Cena'][j]+'</b> '+(a?value(a[k],k)+' → ':'')+value(b[k],k)+'</div>').join('');
+   $('readings').innerHTML=['r','m','c'].map((k,j)=>'<div><b>'+['RSI 14','MFI 14','Cena %'][j]+'</b> '+(a?value(a[k],k)+' → ':'')+value(b[k],k)+'</div>').join('');
    $('prevSignal').disabled=!events.some(v=>v<i);
    $('nextSignal').disabled=!events.some(v=>v>i);
  }
@@ -396,40 +459,38 @@ function drawSignals(rows){
  select(events[0]??rows.length-1);
 }
 let marketRequest;
-$('signalsDialog').onclose=()=>marketRequest?.abort();
+$('signalsDialog').onclose=()=>{
+ marketRequest?.abort();clearLife($('singleView'));
+};
 document.addEventListener('click',async e=>{
  const button=e.target.closest('button.signals');
  if(!button)return;
  const [inst,open,close]=button.dataset.key.split('|');
- const start=Math.floor(+open/STEP)*STEP,end=Math.floor((+close||view.meta.snapshotAt)/STEP)*STEP;
- $('instrument').textContent=inst+' · '+fmtDate(open)+' UK';
+ const t={inst,opened:+open,closed:+close||view.meta.snapshotAt};
+ $('instrument').textContent=inst+' · 21 wskaźników';
  $('signalBody').hidden=true;
+ clearLife($('singleView'));
  $('signalStatus').textContent='Pobieram zamknięte świece BloFin…';
- $('signalsDialog').showModal();
- if(!start||!end||end<=start){
-   $('signalStatus').textContent='Brak pełnego odczytu po wejściu.';
-   return;
- }
+ $('signalsDialog').showModal();$('signalsDialog').scrollTop=0;
  const request=marketRequest=new AbortController();
- const timeout=setTimeout(()=>request.abort(),30000);
+ const timeout=setTimeout(()=>request.abort(),60000);
  try{
-   const bars=await candlesFor(inst,start,end,request.signal);
-   if(request!==marketRequest)return;
-   if(!bars.length){
-     $('signalStatus').textContent='Brakuje ciągłej historii świec. Nie można ustalić rozjazdu.';
-     return;
+   const seq=await loadFull(t,request.signal,!+close);
+   if(request!==marketRequest||request.signal.aborted)return;
+   if(!seq){$('signalStatus').textContent='Brakuje ciągłej historii świec dla tej pozycji.';return}
+   $('signalStatus').textContent=lifeDescription(t);
+   singleLife($('singleView'),t,seq,!+close);
+   if(countBars(t)>0){
+     const rows=seq.slice(3).map((p,i)=>({time:barStart(t.opened)+i*STEP,r:p[0],m:p[1],c:p[2]}));
+     $('signalBody').hidden=false;
+     $('compare').value='m';
+     $('compare').onchange=()=>drawSignals(rows);
+     drawSignals(rows);
    }
-   const rows=indicators(bars,start);
-   $('signalStatus').textContent='BloFin · '+fmtDate(start)+' – '+fmtDate(end)+' UK · '+(+close?'do zamknięcia':'do ostatniego zapisu bota');
-   $('signalBody').hidden=false;
-   $('compare').value='m';
-   $('compare').onchange=()=>drawSignals(rows);
-   drawSignals(rows);
  }catch(error){
-   if(request===marketRequest)$('signalStatus').textContent='Nie udało się pobrać świec. Zamknij okno i spróbuj ponownie.';
+   if(request===marketRequest)$('signalStatus').textContent='Nie udało się pobrać świec BloFin. Zamknij i spróbuj ponownie.';
  }finally{clearTimeout(timeout)}
 });
-
 function compactTrade(t){
  const snap=t.signal_snapshot||{};
  return {signal_snapshot:snap,currentRsi89:t.side==='SHORT' && snap.rsi89_short_entry===true,inst:String(t.inst||''),side:String(t.side||''),opened:n(t.opened_ms),closed:n(t.closed_ms),net:n(t.net_pnl_usdt),notional:n(t.notional_usdt),reason:String(t.reason||''),rsi:n(snap.rsi14??snap.rsi??t.entry_rsi14),rsiExit:n(t.exit_rsi14??t.rsi_exit),rsiMin:n(t.rsi_min??t.rsi14_min),rsiMax:n(t.rsi_max??t.rsi14_max),strategy:String(t.strategy||''),result:String(t.result||'')};
@@ -698,17 +759,295 @@ $('profileFade').onclick=e=>{
 };
 new ResizeObserver(paintProfiles).observe($('profileCanvas'));
 
+const barStart=ms=>Math.floor(ms/STEP)*STEP;
+const countBars=t=>Math.floor(t.closed/STEP)-Math.floor(t.opened/STEP);
+const fullKey=t=>t.inst+'|'+t.opened+'|'+t.closed;
+function lifetimeSummary(trades,lookup,minimum=1){
+ const steps=21;
+ const usable=trades.filter(t=>t.net!==0&&t.opened>0&&countBars(t)>0);
+ const profiles=[1,-1].map(sign=>usable.filter(t=>Math.sign(t.net)===sign).map(t=>{
+   const seq=lookup(t);
+   if(!seq||seq.length!==countBars(t)+4||seq[3]?.length!==21)return null;
+   return Array.from({length:steps},(_,i)=>{
+     const stamp=i===steps-1?t.closed:t.opened+Math.floor((t.closed-t.opened)*i/(steps-1));
+     return seq[3+Math.floor(stamp/STEP)-Math.floor(t.opened/STEP)];
+   });
+ }).filter(Boolean));
+ const lines=Array.from({length:21},(_,k)=>profiles.map(g=>Array.from({length:steps},(_,i)=>{
+   const a=g.map(p=>p[i][k]).filter(Number.isFinite).sort((a,b)=>a-b),n=a.length;
+   const mid=n>>1;
+   return [n<minimum?null:+((a[mid]+a[(n-1)>>1])/2).toFixed(5),n];
+ })));
+ return {counts:profiles.map(g=>g.length),base:usable.length,entryOnly:trades.filter(t=>t.net&&t.opened>0&&countBars(t)===0).length,lines};
+}
+const phases=['Wejście','25%','50%','75%','Wyjście'];
+const colors5=['#53edbe','#ff8199','#72d9ff'];
+const unit5=k=>quantity(k)?'kontr.':percent(k)?'%':bounded(k)?'0–100':k===14?'×':'';
+const time5=ms=>new Intl.DateTimeFormat('pl-PL',{timeZone:UK,hour:'2-digit',minute:'2-digit'}).format(new Date(ms));
+const visualGrids=new Map();
+function clearLife(root){
+ visualGrids.delete(root);
+ root.replaceChildren();
+}
+function strips5(root,lines,groups,times,select){
+ const host=root.querySelector('.strips');
+ host.innerHTML='<div class="stripTop"><span>Wskaźnik</span><div><span>Wejście</span><span>50%</span><span>Koniec</span></div></div><div class="thinLines"></div><div class="stripInfo" aria-live="polite"></div>';
+ let index=0,shown=0;
+ const list=host.querySelector('.thinLines');
+ const read=host.querySelector('.stripInfo');
+ const last=lines[0][groups[0]].length-1;
+ const label=['RSI 14','MFI 14','Cena %','MACD DIF','MACD DEA','Histogram','Stoch K','Stoch D','SMA 10','SMA 20','ATR 14','Δ OBV','Wolumen','Śr. wol. 20','Wol. / śr.','Wsparcie','Opór','RSI −1','Hist. −1','Stoch K −1','Stoch D −1'];
+ const strips=lines.map((series,k)=>{
+   const button=document.createElement('button');
+   button.type='button';button.title=metrics[k];
+   button.innerHTML='<span>'+label[k]+'</span><canvas aria-hidden="true"></canvas>';
+   const canvas=button.querySelector('canvas');
+   list.append(button);
+   button.onclick=e=>{
+     index=k;
+     const box=canvas.getBoundingClientRect();
+     let i=shown;
+     if(e.detail&&e.clientX>=box.left){
+       const p=Math.min(1,(e.clientX-box.left)/box.width);
+       i=times?0:Math.round(last*p);
+       if(times)while(i<last&&times[i+1]<=p)i++;
+     }
+     select(i);
+   };
+   function draw(){
+     if(button.hidden)return;
+     const w=canvas.clientWidth,h=canvas.clientHeight;
+     const res=Math.min(devicePixelRatio||1,2);
+     canvas.width=w*res;canvas.height=h*res;
+     const c=canvas.getContext('2d');c.scale(res,res);
+     const values=groups.flatMap(g=>series[g].map(point=>point[0])).filter(Number.isFinite);
+     const min=Math.min(...values),max=Math.max(...values);
+     const x=i=>2+(w-4)*(times?times[i]:i/last);
+     const y=v=>min===max?h/2:3+(h-6)*(max-v)/(max-min);
+     for(const g of groups){
+       c.strokeStyle=c.fillStyle=colors5[g];c.lineWidth=1.6;
+       c.setLineDash(g===1?[4,2]:[]);
+       c.beginPath();
+       series[g].forEach(([v],i)=>{
+         if(v==null)return;
+         const before=series[g][i-1]?.[0];
+         if(before==null){
+           c.moveTo(x(i),y(v));
+           c.fillRect(x(i)-1,y(v)-1,2.5,2.5);
+         }else{
+           if(times)c.lineTo(x(i),y(before));
+           c.lineTo(x(i),y(v));
+         }
+       });
+       if(times&&last&&series[g].at(-1)[0]!=null)c.lineTo(w,y(series[g].at(-1)[0]));
+       c.stroke();
+     }
+     if(!values.length){c.fillStyle='#9bb2ca';c.font='11px system-ui';c.fillText('Brak odczytów',8,h-6)}
+   }
+   return {button,draw};
+ });
+ return (i,family,redraw)=>{
+   shown=i;
+   if(family&&!family.includes(index))index=family[0];
+   list.style.setProperty('--cursor',(100*(times?times[i]:i/last))+'%');
+   strips.forEach(({button,draw},k)=>{
+     button.hidden=!!family&&!family.includes(k);
+     button.setAttribute('aria-pressed',k===index);
+     if(redraw)draw();
+   });
+   read.innerHTML='<strong>'+metrics[index]+'</strong> '+groups.map(g=>{
+     const [v,n]=lines[index][g][i];
+     return '<span style="color:'+colors5[g]+'">'+['W ','P ',''][g]+fmtMetric(v,index)+(n==null?'':' ('+n+')')+'</span>';
+   }).join(' ');
+ };
+}
+
+function plotLife(root,lines,options){
+ const {groups,labels,times,baseIndex}=options;
+ const length=labels.length;
+ let current=Math.min(length-1,baseIndex??0);
+ const prior=root.querySelector('input');
+ if(prior&&length===21&&prior.max==='20'&&!times)current=+prior.value;
+ clearLife(root);
+ root.innerHTML='<div class="lifeRuler"><div class="lifeLegend">'+groups.map(g=>'<b style="color:'+colors5[g]+'">'+['━━ Wygrane','┄┄ Przegrane','━━ Wybrana pozycja'][g]+'</b>').join('')+'</div><div class="rangeHead"><span>Wejście</span><b class="picked"></b><span>'+safe(options.endLabel||'Wyjście')+'</span></div><input type="range" aria-label="Czas na wszystkich wykresach" min="0" max="'+(length-1)+'"></div><div class="strips"></div><p class="lifeHelp">Dotknij linii, aby odczytać wartości. Każdy wiersz ma własną skalę. −1 oznacza poprzednią świecę.</p><div class="lifeGrid"></div>';
+ const updateStrips=strips5(root,lines,groups,times,i=>{ruler.value=i;select(i)});
+ const ruler=root.querySelector('input'),grid=root.querySelector('.lifeGrid');
+ ruler.value=current;ruler.disabled=length<2;
+ const cards=lines.map((line,k)=>{
+   const card=document.createElement('article');card.className='lifeCard';
+   card.innerHTML='<header><strong>'+metrics[k]+'</strong><small>'+unit5(k)+'</small></header><canvas role="img" aria-label="'+safe(metrics[k])+' w czasie pozycji"></canvas><div class="numbers"></div>';
+   grid.append(card);
+   const canvas=card.querySelector('canvas'),numbers=card.querySelector('.numbers');
+   const values=groups.flatMap(g=>line[g].map(p=>p[0])).filter(Number.isFinite);
+   const min=Math.min(...values),max=Math.max(...values);
+   const pad=Math.max((max-min)*.12,Math.abs(max)*.001,.00001);
+   const lo=bounded(k)||[10,12,13,14,15,16].includes(k)?Math.max(0,min-pad):min-pad;
+   const hi=bounded(k)?Math.min(100,max+pad):max+pad;
+   const frac=i=>times?times[i]:i/Math.max(1,length-1);
+   const scale=v=>quantity(k)?shortNum(v):f(v,Math.min(digits(k)+1,hi-lo<.05?4:hi-lo<2?2:1));
+   const left=54,right=12;
+   let bg;
+   function draw(redraw){
+     const w=canvas.clientWidth,h=canvas.clientHeight;
+     if(!w||!h)return;
+     const ratio=Math.min(2,window.devicePixelRatio||1);
+     const x=i=>left+frac(i)*(w-left-right),y=v=>10+(hi-v)/(hi-lo)*(h-35);
+     if(redraw||!bg||canvas.width!==Math.round(w*ratio)){
+       bg=document.createElement('canvas');
+       bg.width=canvas.width=Math.round(w*ratio);bg.height=canvas.height=Math.round(h*ratio);
+       const c=bg.getContext('2d');c.scale(ratio,ratio);c.font='11px system-ui';
+       c.fillStyle='#b3c6da';c.textAlign='right';
+       if(values.length){
+         for(const val of [hi,(hi+lo)/2,lo]){
+           c.fillText(scale(val),left-6,y(val)+4,left-6);
+           c.strokeStyle='#31445d';c.beginPath();c.moveTo(left,y(val));c.lineTo(w-right,y(val));c.stroke();
+         }
+       }else{
+         c.textAlign='center';c.fillText('Brak potwierdzonych odczytów',w/2,h/2,w-10);
+       }
+       const ticks=options.ticks||phases;
+       ticks.forEach((txt,j)=>{
+         if(w<305&&j%2===1)return;
+         c.textAlign=j===0?'left':j===4?'right':'center';
+         c.fillText(txt,left+j*(w-left-right)/4,h-5,(w-left-right)/4);
+       });
+       groups.forEach(g=>{
+         const series=line[g];c.strokeStyle=c.fillStyle=colors5[g];c.lineWidth=2;
+         c.beginPath();c.setLineDash(g===1?[5,3]:[]);
+         series.forEach(([v],i)=>{
+           if(v==null)return;
+           if(series[i-1]?.[0]!=null){
+             if(times)c.lineTo(x(i),y(series[i-1][0]));
+             c.lineTo(x(i),y(v));
+           }else c.moveTo(x(i),y(v));
+         });
+         if(times&&length>1&&series.at(-1)[0]!=null)c.lineTo(w-right,y(series.at(-1)[0]));
+         c.stroke();c.setLineDash([]);
+         series.forEach(([v],i)=>{
+           if(v==null||length>32&&(series[i-1]?.[0]!=null||series[i+1]?.[0]!=null))return;
+           c.beginPath();c.arc(x(i),y(v),1.8,0,2*Math.PI);c.fill();
+         });
+       });
+     }
+     const c=canvas.getContext('2d');
+     c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,canvas.width,canvas.height);c.drawImage(bg,0,0);
+     c.setTransform(ratio,0,0,ratio,0,0);
+     c.strokeStyle='#daeaffaa';c.beginPath();c.moveTo(x(current),4);c.lineTo(x(current),h-21);c.stroke();
+     const num=(v,size,g,caption)=>'<span style="color:'+colors5[g]+'">'+caption+' '+fmtMetric(v,k)+(size==null?'':' <small>('+size+')</small>')+'</span>';
+     numbers.innerHTML=groups.map(g=>{
+       const [v,size]=line[g][current];
+       if(v!=null){
+         c.fillStyle=colors5[g];c.strokeStyle='#091423';c.lineWidth=1.5;
+         c.beginPath();c.arc(x(current),y(v),4,0,2*Math.PI);c.fill();c.stroke();
+       }
+       return g===2?num(line[g][0][0],null,g,'Start')+num(v,null,g,'Kursor'):num(v,size,g,g?'P':'W');
+     }).join('');
+   }
+   canvas.onclick=e=>{
+     const box=canvas.getBoundingClientRect();
+     const p=Math.max(0,Math.min(1,(e.clientX-box.left-left)/(box.width-left-right)));
+     let i=0;while(i+1<length&&frac(i+1)<=p+.000001)i++;
+     if(!times)i=Math.round(p*(length-1));
+     ruler.value=i;select(i);
+   };
+   return {card,draw};
+ });
+ function select(i,redraw=false){
+   current=i;
+   const family=root.id==='lifeView'?$('lifeFamily').value:null;
+   updateStrips(i,family?family.split(',').map(Number):null,redraw);
+   root.querySelector('.picked').textContent=labels[i];
+   ruler.setAttribute('aria-valuetext',labels[i]);
+   for(const item of cards)if(!item.card.hidden)item.draw(redraw);
+ }
+ ruler.oninput=()=>select(+ruler.value);
+ const paint=()=>{
+   const family=root.id==='lifeView'?$('lifeFamily').value:'';
+   cards.forEach(({card},k)=>card.hidden=!!family&&!family.split(',').includes(String(k)));
+   select(current,true);
+ };
+ visualGrids.set(root,paint);paint();
+}
+window.addEventListener('resize',()=>{for(const paint of visualGrids.values())paint()});
+function singleLife(root,t,seq,open=false){
+ const length=countBars(t)+1;
+ const data=seq.slice(3,3+length);
+ const stamp=i=>barStart(t.opened)+i*STEP;
+ const formatter=new Intl.DateTimeFormat('pl-PL',{timeZone:UK,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+ const labels=data.map((_,i)=>formatter.format(stamp(i))+' UK');
+ const times=data.map((_,i)=>i?(stamp(i)-t.opened)/(t.closed-t.opened):0);
+ const lines=metrics.map((_,k)=>[[],[],data.map(row=>[row[k],null])]);
+ plotLife(root,lines,{groups:[2],times,labels,baseIndex:data.length-1,endLabel:open?'Zapis':'Wyjście',
+   ticks:Array.from({length:5},(_,i)=>time5(t.opened+(t.closed-t.opened)*i/4))});
+}
+let summary5=null,lifeToken=0,lifeRows=[],lifeId='',lifeRevision=0;
+function refreshLife(a,force=false){
+ const root=$('lifeView'),mode=$('lifeMode').value,picker=$('lifeTrade');
+ const id=[view.mode,view.period,a.length,a.at(-1)?.closed].join(':');
+ if(lifeId!==id){
+   const old=picker.value;
+   lifeRows=[...a].reverse();
+   picker.innerHTML=lifeRows.map(t=>'<option value="'+safe(fullKey(t))+'">'+safe(t.inst)+' · '+fmtDate(t.opened)+' · '+signed(t.net)+' USDT</option>').join('');
+   if(lifeRows.some(t=>fullKey(t)===old))picker.value=old;
+   lifeId=id;force=true;
+ }
+ $('singlePick').hidden=mode!=='one';
+ if(mode==='one'&&!force)return;
+ const token=++lifeToken;
+ const status=$('lifeSource');
+ if(mode==='one'){
+   const t=lifeRows.find(t=>fullKey(t)===picker.value);
+   clearLife(root);
+   if(!t){status.textContent='Brak pozycji w tym okresie.';return}
+   status.textContent='Pobieram świece 5 min…';
+   loadFull(t).then(seq=>{
+     if(token!==lifeToken)return;
+     if(!seq){status.textContent='Brakuje pełnej historii dla tej pozycji.';return}
+     status.textContent=lifeDescription(t);
+     singleLife(root,t,seq);
+   }).catch(()=>{if(token===lifeToken)status.textContent='Nie udało się pobrać świec z BloFin. Wybierz inną pozycję lub spróbuj ponownie.'});
+   return;
+ }
+ const usePreset=view.mode==='current'&&view.period==='all'&&summary5;
+ const filtered=a;
+ const possible=filtered.filter(t=>t.net&&countBars(t)>0);
+ const loaded=possible.filter(t=>hasFull(t));
+ const preset=usePreset&&(!view.lastFetched||loaded.length<summary5.counts[0]+summary5.counts[1]);
+ const signature=[mode,id,!!preset,preset?summary5.through:loaded.length,filtered.length,$('sameSet').checked].join('/');
+ if(!force&&signature===lifeRevision)return;
+ lifeRevision=signature;
+ const summary=preset?summary5:lifetimeSummary(filtered,t=>samples.get(sampleKey(t)));
+ const [wins,losses]=summary.counts;
+ const missing=summary.base-wins-losses;
+ const prefix=preset?'Podsumowanie do '+fmtDate(summary.through)+' UK. ':'';
+ status.textContent=prefix+'Wygrane '+wins+' · przegrane '+losses+' · tylko wejście '+summary.entryOnly+' · '+(preset?'brak danych ':'oczekujące lub niedostępne ')+missing+'.';
+ if(!wins&&!losses){
+   clearLife(root);
+   if(!view.lastFetched&&!preset)status.textContent='Wczytywanie danych…';
+   return;
+ }
+ plotLife(root,summary.lines,{groups:mode==='both'?[0,1]:[mode==='win'?0:1],labels:Array.from({length:21},(_,i)=>i===0?'Wejście':i===20?'Wyjście':5*i+'% czasu pozycji'),baseIndex:10});
+}
+function lifeDescription(t){
+ return fmtDate(t.opened)+' – '+fmtDate(t.closed)+' UK · '+(countBars(t)?countBars(t)+' odczytów po wejściu. Godziny na osi w czasie UK.':'Tylko wejście. Przed końcem pozycji nie zamknęła się kolejna świeca 5 min.');
+}
+$('lifeFamily').innerHTML=$('chartFamily').innerHTML;
+$('lifeFamily').onchange=()=>visualGrids.get($('lifeView'))?.();
+$('lifeMode').onchange=$('lifeTrade').onchange=()=>refreshLife(periodItems(),true);
+
 function compareResults(a){
+ refreshLife(a);
+ queueFull(a);
  const groups=[a.filter(t=>t.net>0),a.filter(t=>t.net<0)];
  const [w,l]=groups.map(g=>g.length);
  const eligible=groups.flat().filter(t=>t.opened>0);
- const ready=eligible.filter(hasExtended).length;
+ const ready=eligible.filter(hasFull).length;
  $('comparePeriod').value=view.period;
  $('counts').innerHTML='<b class="winLine">━ W · Wygrane '+w+'</b> &nbsp; <b class="lossLine">┄ P · Przegrane '+l+'</b> · Zerowe '+(a.length-w-l);
- $('coverage').textContent='Rozszerzone dane · '+ready+' z '+(w+l)+' pozycji. W nawiasach liczba odczytów. Po zamknięciu pozycja wypada z wykresu.';
- if(!loadingSamples){
-   $('moreData').hidden=!cacheReady||ready===eligible.length;
-   $('moreData').textContent='Oblicz wszystkie wskaźniki ('+(eligible.length-ready)+')';
+ $('coverage').textContent='Dane lokalne · '+ready+' z '+(w+l)+' pozycji. Pozycje z brakami mają przerwy w wykresach.';
+ if(!loadingSamples&&!paused5){
+   $('moreData').hidden=!cacheReady||presetCovers(a)||ready===eligible.length;
+   $('moreData').textContent='Ponów pobieranie ('+(eligible.length-ready)+')';
  }
  const subset=$('sameSet').checked?groups.map(g=>g.filter(t=>{
    const s=samples.get(sampleKey(t));
@@ -745,11 +1084,46 @@ function compareResults(a){
 $('sameSet').onchange=()=>compareResults(periodItems());
 $('compareTime').oninput=e=>showPoint(+e.target.value);
 $('comparePeriod').onchange=e=>document.querySelector('[data-period="'+e.target.value+'"]').click();
-const hasExtended=t=>samples.get(sampleKey(t))?.[0]?.length===metrics.length;
-const localKey='blofin.indicators.5m.v3';
-function saveSamples(){
- try{localStorage.setItem(localKey,JSON.stringify([...samples].filter(([,v])=>v[0]?.length===metrics.length)))}
- catch{$('storageInfo').textContent='Pamięć przeglądarki niedostępna. Wyniki pozostaną do zamknięcia strony.'}
+const pendingFull=new Map();
+const hasFull=t=>{
+ const seq=samples.get(sampleKey(t));
+ return seq?.length===countBars(t)+4&&seq[0]?.length===metrics.length;
+};
+const progressDB=new Promise(resolve=>{
+ try{
+   const req=indexedDB.open('blofin-candles-v5',1);
+   req.onupgradeneeded=()=>req.result.createObjectStore('timeline');
+   req.onerror=req.onblocked=()=>resolve(null);
+   req.onsuccess=()=>resolve(req.result);
+ }catch{resolve(null)}
+});
+async function saveRows(t,rows){
+ const db=await progressDB;
+ if(!db)return;
+ try{db.transaction('timeline','readwrite').objectStore('timeline').put(rows,fullKey(t))}catch{}
+}
+function loadFull(t,signal,isOpen=false){
+ if(hasFull(t)&&!isOpen)return Promise.resolve(samples.get(sampleKey(t)));
+ const key=fullKey(t);
+ if(!signal&&pendingFull.has(key))return pendingFull.get(key);
+ const task=(async()=>{
+   if(!t.opened||!t.closed||t.closed<t.opened)return null;
+   const start=barStart(t.opened),end=barStart(t.closed);
+   const bars=await candlesFor(t.inst,start-4*STEP,end,signal||AbortSignal.timeout(60000));
+   if(!bars.length)return null;
+   const rows=toSample(bars,start);
+   if(rows.length!==countBars(t)+4)return null;
+   if(!isOpen){
+     samples.set(sampleKey(t),rows);
+     saveRows(t,rows);
+   }
+   return rows;
+ })();
+ if(!signal){
+   pendingFull.set(key,task);
+   task.then(()=>pendingFull.delete(key),()=>pendingFull.delete(key));
+ }
+ return task;
 }
 function filterCharts(){
  const selected=$('chartFamily').value;
@@ -757,41 +1131,106 @@ function filterCharts(){
  document.querySelectorAll('#plots article').forEach((el,k)=>el.hidden=!!indices&&!indices.includes(k));
 }
 $('chartFamily').onchange=filterCharts;
-$('moreData').onclick=async()=>{
- if(loadingSamples){loadingSamples='stop';return}
+let batch5=0,batchId='',paused5=false;
+const failed5=new Set();
+function presetCovers(a){
+ return summary5&&view.mode==='current'&&view.period==='all'&&a.length===summary5.total&&a.at(-1)?.closed===summary5.through&&!$('minuteSection').open;
+}
+$('minuteSection').addEventListener('toggle',()=>{batchId='';compareResults(periodItems())});
+function queueFull(a,retry=false){
+ if(!view.lastFetched||!cacheReady)return;
+ const id=[view.period,view.mode,a.length,a.at(-1)?.closed].join('|');
+ if(batchId===id&&!retry)return;
+ batchId=id;
+ const run=++batch5;
+ loadingSamples=false;
+ const eligible=a.filter(t=>t.opened>0&&t.closed>=t.opened).reverse();
+ const status=$('storageInfo'),button=$('moreData');
+ if(presetCovers(a)&&!retry){
+   status.textContent='';button.hidden=true;return;
+ }
+ if(retry){failed5.clear();paused5=false}
+ if(paused5){
+   status.textContent='Pobieranie wstrzymane.';button.hidden=false;button.textContent='Wznów';return;
+ }
+ const todo=eligible.filter(t=>!hasFull(t)&&!failed5.has(fullKey(t)));
+ if(!todo.length){
+   status.textContent='Widok minutowy korzysta z pamięci przeglądarki.';
+   return;
+ }
  loadingSamples=true;
- const todo=periodItems().filter(t=>t.net&&t.opened>0&&!hasExtended(t)).reverse();
- let completed=0;
+ button.hidden=false;button.textContent='Wstrzymaj';
+ status.textContent='Uzupełniam lokalne przebiegi z BloFin…';
+ let done=0,missed=0;
  async function worker(){
-   while(loadingSamples===true&&todo.length){
-     const t=todo.shift(),start=Math.floor(t.opened/STEP)*STEP;
-     const end=Math.min(start+12*STEP,Math.floor(t.closed/STEP)*STEP);
+   while(run===batch5&&todo.length){
+     const t=todo.shift();
      try{
-       const bars=await candlesFor(t.inst,start-4*STEP,end,AbortSignal.timeout(10000));
-       const seq=toSample(bars,start);
-       if(seq.length)samples.set(sampleKey(t),seq);
-     }catch{}
-     completed++;
-     $('moreData').textContent='Zatrzymaj · sprawdzono '+completed+' · pozostało '+todo.length;
-     if(completed%10===0||completed===2){saveSamples();compareResults(periodItems())}
-     await new Promise(done=>setTimeout(done,600));
+       const seq=await loadFull(t);
+       if(!seq)throw Error('incomplete');
+     }catch{
+       failed5.add(fullKey(t));missed++;
+     }
+     if(run!==batch5)return;
+     done++;
+     status.textContent='Lokalne przebiegi · sprawdzono '+done+' · czeka '+todo.length+' · bez danych '+missed;
+     if(done===2||done%16===0)compareResults(periodItems());
+     await new Promise(resolve=>setTimeout(resolve,600));
    }
  }
- $('moreData').textContent='Zatrzymaj pobieranie';
- await Promise.all([worker(),worker()]);
- saveSamples();loadingSamples=false;compareResults(periodItems());
+ Promise.all([worker(),worker()]).finally(()=>{
+   if(run!==batch5)return;
+   loadingSamples=false;
+   const unavailable=eligible.filter(t=>!hasFull(t)).length;
+   status.textContent=unavailable?'Brak pełnych świec dla '+unavailable+' pozycji. Możesz ponowić próbę.':'Wszystkie dostępne przebiegi wczytane.';
+   compareResults(periodItems());
+ });
+}
+$('moreData').onclick=()=>{
+ if(!loadingSamples){queueFull(periodItems(),true);return}
+ ++batch5;paused5=true;loadingSamples=false;
+ $('storageInfo').textContent='Pobieranie wstrzymane.';
+ $('moreData').textContent='Wznów';
 };
-try{
- for(const [key,values] of JSON.parse(localStorage.getItem(localKey)||'[]')){
-   if(typeof key==='string'&&Array.isArray(values)&&values.length<=16&&values.every(row=>Array.isArray(row)&&row.length===metrics.length&&row.every(x=>x===null||Number.isFinite(x))))samples.set(key,values);
- }
-}catch{}
-fetch('cohort-5m-v1.json').then(r=>r.json()).then(data=>{
- for(const [key,values] of Object.entries(data))if(!samples.has(key))samples.set(key,values);
-}).catch(()=>{}).finally(()=>{
+async function initializeLife(){
+ const restore=async()=>{
+   const db=await progressDB;
+   if(!db)return;
+   await new Promise(resolve=>{
+     try{
+       const req=db.transaction('timeline').objectStore('timeline').openCursor();
+       req.onerror=()=>resolve();
+       req.onsuccess=()=>{
+         const cursor=req.result;
+         if(!cursor){resolve();return}
+         const [inst,opened,closed]=String(cursor.key).split('|');
+         const t={inst,opened:+opened,closed:+closed};
+         const rows=cursor.value;
+         if(Array.isArray(rows)&&rows.length===countBars(t)+4&&rows.every(r=>Array.isArray(r)&&r.length===21&&r.every(v=>v==null||Number.isFinite(v))))samples.set(sampleKey(t),rows);
+         cursor.continue();
+       };
+     }catch{resolve()}
+   });
+ };
+ const old=async()=>{
+   try{
+     for(const [key,values] of JSON.parse(localStorage.getItem('blofin.indicators.5m.v3')||'[]')){
+       if(typeof key==='string'&&Array.isArray(values)&&values.length<=16&&values.every(row=>Array.isArray(row)&&row.length===21&&row.every(x=>x===null||Number.isFinite(x))))samples.set(key,values);
+     }
+   }catch{}
+   try{
+     const data=await (await fetch('cohort-5m-v1.json',{signal:AbortSignal.timeout(10000)})).json();
+     for(const [key,values] of Object.entries(data))if(!samples.has(key))samples.set(key,values);
+   }catch{}
+ };
+ await Promise.allSettled([old(),restore(),loadSummary]);
  cacheReady=true;
  compareResults(periodItems());
-});
+}
+const loadSummary=fetch('median-duration-v1.json',{signal:AbortSignal.timeout(10000)}).then(r=>r.json()).then(summary=>{
+ if(summary.lines?.length===21){summary5=summary;if($('lifeMode').value!=='one')refreshLife(periodItems(),true)}
+}).catch(()=>{});
+initializeLife();
 function display(){
  const a=periodItems();
  const total=a.reduce((s,t)=>s+(t.net||0),0);
