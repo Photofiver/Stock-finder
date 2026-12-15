@@ -122,6 +122,40 @@ dialog meter{width:100%;height:20px}
 </header>
 <div class="strategy-tabs" role="group" aria-label="Zakres wyników"><button type="button" data-mode="current" class="active">Obecna reguła RSI · od 29.10</button><button type="button" data-mode="rsi89">RSI 89 od początku</button><button type="button" data-mode="all">Wszystkie testy</button></div>
 <p id="scope" class="scope">Obecna reguła wejścia SHORT RSI powyżej 89, od 29.10.2026 (UK).</p>
+<style>
+#comparison{margin:14px 0 20px;background:linear-gradient(130deg,#14243a,#0e1726);border:1px solid #334961;border-radius:20px;padding:clamp(12px,2vw,24px)}
+#comparison p{margin:8px 0;color:#c2d0df;font-size:13px}
+#comparison a{color:#8ce8ff}
+#comparison button,#comparison select,.resultTabs button{cursor:pointer;border:1px solid #435873;color:white;background:#192b43;padding:9px 12px;border-radius:10px;font:inherit}
+.resultTabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.resultTabs button[aria-pressed=true]{border-color:#8ce8ff;background:#224260}
+.winLine{color:#5aefbb}.lossLine{color:#ff8d9f}
+#plots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+#plots article{background:#0a1423;border-radius:14px;padding:12px;min-width:0}
+#plots svg{width:100%;display:block;cursor:crosshair;touch-action:pan-y}
+#plots strong{font-size:16px}
+#plots small{display:block;color:#bbcadb}
+#plots .readout{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+#compareTime{width:100%;accent-color:#78cfff}
+#finding{padding:10px 14px;border-left:3px solid #8ce8ff;background:#0b1828}
+#comparison summary{cursor:pointer;color:#bdd1e7}
+@media(max-width:940px){#plots{grid-template-columns:1fr}#plots svg{max-height:192px}#comparison .panel-head{flex-wrap:wrap}}
+</style>
+<section id="comparison">
+ <div class="panel-head"><h2>Wygrane i przegrane</h2><select id="comparePeriod" aria-label="Okres zamknięcia pozycji"><option value="all">Cała historia</option><option value="30d">30 dni</option><option value="7d">7 dni</option><option value="3d">3 dni</option><option value="24h">24 godziny</option></select></div>
+ <div id="counts"></div>
+ <p id="coverage"></p>
+ <button id="moreData" hidden></button>
+ <div><label><input id="sameSet" type="checkbox"> Porównaj tylko pozycje z pełnymi odczytami do +15 min</label></div><p id="finding"></p>
+ <label for="compareTime">Wspólny kursor · <b id="minute"></b></label>
+ <input type="range" id="compareTime" min="0" max="15" value="6">
+ <div id="plots"></div>
+ <details><summary>Jak czytać wykresy?</summary>
+ <p>Linie pokazują mediany dla pozycji z dodatnim i ujemnym wynikiem netto po prowizjach. Zero na osi czasu to ostatnie zamknięcie świecy 5 min przed wejściem lub w chwili wejścia. Cena pokazuje zmianę procentową od tego zamknięcia, bez odwracania znaku dla SHORT.</p>
+ <p>RSI 14 mierzy dynamikę ceny, MFI 14 uwzględnia też wolumen. Oba są obliczane ze świec BloFin. Kursor pokazuje liczbę dostępnych odczytów w każdej grupie. Po zamknięciu pozycji kolejne odczyty wypadają z porównania. Późniejsze różnice mogą wynikać z tego, które pozycje pozostały otwarte.</p>
+ <p>O podziale decyduje końcowy wynik. Różnice po wejściu nie są sygnałem znanym przy otwarciu ani dowodem przyczyny wygranej.</p></details>
+ <div class="resultTabs" id="jumpResults"></div>
+</section>
 <section id="atlas" aria-label="Interaktywna mapa wyników">
  <div class="toolbar"><b>Mapa · USDT</b><time id="clock"></time><button id="motion">Pauza</button><button id="minus" aria-label="Oddal">−</button><button id="fit">100%</button><button id="plus" aria-label="Przybliż">+</button></div>
  <div id="viewport">
@@ -168,8 +202,8 @@ dialog meter{width:100%;height:20px}
  <div id="positions" class="cards"><div class="empty">Wczytywanie…</div></div>
 </section>
 <section id="ledger" class="panel">
- <div class="panel-head"><div><h2>Historia transakcji</h2><span class="meta" id="historyCount">Zweryfikowane PnL zawiera prowizje</span><div class="meta" id="rsiCoverage">RSI min/max: odczytywanie audytu…</div></div><span class="badge">Od najnowszych</span></div>
- <div id="history" class="cards"><div class="empty">Wczytywanie…</div></div>
+ <div class="panel-head"><div><h2>Historia transakcji</h2><span class="meta" id="historyCount">Zweryfikowane PnL zawiera prowizje</span><div class="meta" id="rsiCoverage">RSI min/max: odczytywanie audytu…</div></div><span class="badge">Według wyniku · od najnowszych</span></div>
+ <div class="resultTabs" id="resultTabs"></div><div id="history" class="cards"><div class="empty">Wczytywanie…</div></div>
  <p class="section-note">RSI min/max obejmuje wejście i w pełni zamknięte świece 5m podczas pozycji. RSI wyjścia pochodzi z ostatniej zamkniętej świecy przed zamknięciem zlecenia, nie z dokładnej sekundy wyjścia. Brakujących wartości nie zgadujemy.</p>
 </section>
 <footer>Panel jest publiczny, ponieważ repozytorium jest publiczne. Nie zawiera kluczy API, przycisków kupna/sprzedaży ani funkcji modyfikujących bota.<div>Źródło: <a href="https://github.com/Photofiver/Stock-finder" target="_blank" rel="noopener noreferrer">GitHub · Stock-finder</a></div></footer>
@@ -391,6 +425,131 @@ function periodItems(){
  const min={ '24h':86400000,'3d':3*86400000,'7d':7*86400000,'30d':30*86400000,'all':Infinity}[view.period];
  return scopedItems().filter(t=>t.closed && (min===Infinity||t.closed>=Date.now()-min)).sort((a,b)=>a.closed-b.closed);
 }
+const samples=new Map();
+const sampleKey=t=>t.inst+'|'+t.opened;
+function toSample(bars,start){
+ const seq=indicators(bars,start-3*STEP);
+ if(seq.length<4||seq[0].time!==start-3*STEP)return [];
+ const round=v=>v==null?null:+v.toFixed(4);
+ return seq.map(b=>[round(b.r),round(b.m),round(100*(b.c/seq[3].c-1))]);
+}
+const metrics=['RSI 14','MFI 14','Zmiana ceny'];
+const minuteLabel=i=>i===3?'Wejście':(i>3?'+':'')+((i-3)*5)+' min';
+const fmtMetric=(v,k)=>v==null?'—':f(v,2)+(k===2?'%':'');
+function medianAt(group,i,k){
+ const numbers=[];
+ for(const t of group){
+   if((Math.floor(t.opened/STEP)+i-3)*STEP>t.closed)continue;
+   const v=samples.get(sampleKey(t))?.[i]?.[k];
+   if(Number.isFinite(v))numbers.push(v);
+ }
+ numbers.sort((a,b)=>a-b);
+ const size=numbers.length,mid=Math.floor(size/2);
+ return {size,value:size?(numbers[mid]+numbers[Math.floor((size-1)/2)])/2:null};
+}
+let comparison=[],outcome='all',loadingSamples=false,cacheReady=false;
+function showPoint(i){
+ $('compareTime').value=i;
+ $('minute').textContent=minuteLabel(i);
+ comparison.forEach((lines,k)=>{
+   $('mark'+k).setAttribute('transform','translate('+(48+18*i)+' 0)');
+   $('read'+k).innerHTML=lines.map((line,g)=>'<b class="'+(g?'lossLine':'winLine')+'">'+(g?'P ':'W ')+fmtMetric(line[i].value,k)+' ('+line[i].size+')</b>').join('');
+   const [a,b]=lines.map(l=>l[i].value);
+   $('gap'+k).textContent=minuteLabel(i)+' · W − P '+(a==null||b==null?'—':signed(a-b,2)+(k===2?' p.p.':' pkt'));
+ });
+}
+function renderPlot(lines,k){
+ const vals=lines.flat().map(p=>p.value).filter(Number.isFinite);
+ const lo=Math.min(...vals),hi=Math.max(...vals),pad=Math.max(.01,(hi-lo)*.12);
+ const top=k===2?hi+pad:Math.min(100,hi+pad),bottom=k===2?lo-pad:Math.max(0,lo-pad);
+ const y=v=>12+114*(top-v)/(top-bottom);
+ let svg='';
+ if(vals.length){
+   for(const v of [top,(top+bottom)/2,bottom]){
+     svg+='<text x="42" y="'+(y(v)+4)+'" text-anchor="end">'+f(v,k===2?2:1)+'</text><path d="M48 '+y(v)+'h270" stroke="#263954"/>';
+   }
+   svg+='<path d="M102 8V130" stroke="#91a6bf" stroke-dasharray="3 3"/>';
+   lines.forEach((line,g)=>{
+     const color=g?'#ff8d9f':'#5aefbb';
+     const path=line.map(({value},i)=>value==null?'':(i&&line[i-1].value!=null?'L':'M')+(48+18*i)+' '+y(value)).join(' ');
+     svg+='<path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="2.6" '+(g?'stroke-dasharray="6 3"':'')+'/>';
+     line.forEach(({value},i)=>{if(value!=null)svg+='<circle cx="'+(48+18*i)+'" cy="'+y(value)+'" r="2.3" fill="'+color+'"/>'});
+   });
+ }else svg='<text x="165" y="70" text-anchor="middle">Brak odczytów</text>';
+ return '<article><strong>'+metrics[k]+'</strong><svg viewBox="0 0 338 153" fill="#b4c9df" font-size="11" role="img" aria-label="'+metrics[k]+' · mediany wygranych i przegranych">'+svg+
+ '<path id="mark'+k+'" d="M0 5V130" stroke="#fff"/><text y="147" x="38">−15</text><text y="147" x="85">Start</text><text y="147" x="146">+15</text><text y="147" x="200">+30</text><text y="147" x="254">+45</text><text y="147" x="305">+60</text></svg><div class="readout" id="read'+k+'"></div><small id="gap'+k+'"></small></article>';
+}
+function compareResults(a){
+ const groups=[a.filter(t=>t.net>0),a.filter(t=>t.net<0)];
+ const [w,l]=groups.map(g=>g.length);
+ const eligible=groups.flat().filter(t=>t.opened>0);
+ const ready=eligible.filter(t=>samples.has(sampleKey(t))).length;
+ $('comparePeriod').value=view.period;
+ $('counts').innerHTML='<b class="winLine">━ W · Wygrane '+w+'</b> &nbsp; <b class="lossLine">┄ P · Przegrane '+l+'</b> · Zerowe '+(a.length-w-l);
+ $('coverage').textContent='Mediany · świece dla '+ready+' z '+(w+l)+' pozycji. W nawiasach liczba odczytów. Po zamknięciu pozycja wypada z wykresu.';
+ if(!loadingSamples){
+   $('moreData').hidden=!cacheReady||ready===eligible.length;
+   $('moreData').textContent='Pobierz brakujące świece ('+(eligible.length-ready)+')';
+ }
+ const subset=$('sameSet').checked?groups.map(g=>g.filter(t=>{
+   const s=samples.get(sampleKey(t));
+   return s?.length>=7&&s.slice(0,7).every(row=>row.every(Number.isFinite));
+ })):groups;
+ comparison=metrics.map((_,k)=>subset.map(g=>Array.from({length:16},(_,i)=>medianAt(g,i,k))));
+ $('plots').innerHTML=comparison.map(renderPlot).join('');
+ document.querySelectorAll('#plots svg').forEach(svg=>svg.onclick=e=>{
+   const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+   showPoint(Math.max(0,Math.min(15,Math.round((point.x-48)/18))));
+ });
+ showPoint(+$('compareTime').value);
+ const finding=comparison.slice(0,2).map(([wins,loss],k)=>{
+   const at=i=>wins[i].size>=5&&loss[i].size>=5?wins[i].value-loss[i].value:null;
+   const first=at(3),later=at(6);
+   const describe=v=>Math.abs(v)<.005?'taka sama':(v>0?'wyższa':'niższa')+' o '+f(Math.abs(v))+' pkt';
+   return first==null?'':metrics[k]+' — w grupie wygranych mediana przy wejściu była '+describe(first)+(Math.abs(first)<.005?' jak u przegranych.':' niż u przegranych.')+(later==null?'':' Po 15 min była '+describe(later)+'.');
+ });
+ $('finding').textContent=finding.filter(Boolean).join(' ')||'Do opisu różnic potrzeba co najmniej 5 odczytów w każdej grupie przy wejściu.';
+ for(const id of ['resultTabs','jumpResults']){
+   const tab=$(id);
+   tab.innerHTML=['Wygrane ('+w+')','Przegrane ('+l+')','Wszystkie ('+a.length+')'].map((label,i)=>{
+     const type=['win','loss','all'][i];
+     return '<button class="'+['winLine','lossLine',''][i]+'" data-result="'+type+'" aria-pressed="'+(type===outcome)+'">'+(id==='jumpResults'?'Pokaż · ':'')+label+'</button>';
+   }).join('');
+   tab.onclick=e=>{
+     if(!e.target.dataset.result)return;
+     outcome=e.target.dataset.result;display();
+     if(id==='jumpResults')$('ledger').scrollIntoView();
+   };
+ }
+}
+$('sameSet').onchange=()=>compareResults(periodItems());
+$('compareTime').oninput=e=>showPoint(+e.target.value);
+$('comparePeriod').onchange=e=>document.querySelector('[data-period="'+e.target.value+'"]').click();
+$('moreData').onclick=async()=>{
+ if(loadingSamples){loadingSamples='stop';return}
+ loadingSamples=true;
+ const todo=periodItems().filter(t=>t.net&&t.opened>0&&!samples.has(sampleKey(t))).reverse();
+ for(let i=0;i<todo.length&&loadingSamples===true;i++){
+   const t=todo[i],start=Math.floor(t.opened/STEP)*STEP;
+   const end=Math.min(start+12*STEP,Math.floor(t.closed/STEP)*STEP);
+   $('moreData').textContent='Zatrzymaj · '+(i+1)+' / '+todo.length;
+   try{
+     const bars=await candlesFor(t.inst,start-3*STEP,end,AbortSignal.timeout(10000));
+     const seq=toSample(bars,start);
+     if(seq.length)samples.set(sampleKey(t),seq);
+   }catch{}
+   if(i%10===0)compareResults(periodItems());
+   await new Promise(done=>setTimeout(done,350));
+ }
+ loadingSamples=false;compareResults(periodItems());
+};
+fetch('cohort-5m-v1.json').then(r=>r.json()).then(data=>{
+ for(const [key,values] of Object.entries(data))samples.set(key,values);
+}).catch(()=>{}).finally(()=>{
+ cacheReady=true;
+ compareResults(periodItems());
+});
+
 function display(){
  const a=periodItems();
  const total=a.reduce((s,t)=>s+(t.net||0),0);
@@ -408,10 +567,13 @@ function display(){
  }).join(''):'<div class="empty">Brak potwierdzonej historii kapitału po resecie.</div>';
  $('historyCount').textContent=a.length+' transakcji '+(view.mode==='current'?'obecne RSI':view.mode==='rsi89'?'RSI 89 od początku':'łącznie')+' w wybranym okresie';
  chart(dailyFiltered);
- const newest=a.slice().reverse();
+ compareResults(a);
+ const newest=a.filter(t=>outcome==='all'||(outcome==='win'?t.net>0:t.net<0)).reverse();
+ if(outcome==='all')newest.sort((x,y)=>Math.sign(y.net)-Math.sign(x.net));
+ 
  $('history').innerHTML=newest.length?newest.map(t=>{
   const pct=t.net!=null && t.notional>0?100*t.net/t.notional:null;
-  return '<article class="trade"><div class="trade-top"><div><span class="symbol">'+safe(t.inst.replace(/-USDT$/,''))+'</span><span class="side">'+safe(t.side)+'</span><div class="trade-sub">'+safe(fmtDate(t.closed))+'</div></div><div class="profit '+diff(t.net)+'">'+signed(t.net)+' USDT<div class="tiny" style="text-align:right">'+(pct==null?'—':signed(pct,2)+'%')+'</div></div></div><div class="trade-grid"><div class="pair"><div class="key">RSI wejście</div><div class="val">'+f(t.rsi,2)+'</div></div><div class="pair"><div class="key">RSI ostatnia świeca 5m przed wyjściem</div><div class="val">'+f(t.rsiExit,2)+'</div></div><div class="pair"><div class="key">RSI min / max · 5m</div><div class="val">'+f(t.rsiMin,2)+' / '+f(t.rsiMax,2)+'</div></div><div class="pair"><div class="key">Wielkość pozycji</div><div class="val">'+(t.notional==null?'—':f(t.notional,2)+' USDT')+'</div></div></div>'+indicatorButton(t)+'</article>';
+  return '<article class="trade"><b class="'+diff(t.net)+'">'+(t.net>0?'Wygrana':t.net<0?'Przegrana':'Zero')+'</b><div class="trade-top"><div><span class="symbol">'+safe(t.inst.replace(/-USDT$/,''))+'</span><span class="side">'+safe(t.side)+'</span><div class="trade-sub">'+safe(fmtDate(t.closed))+'</div></div><div class="profit '+diff(t.net)+'">'+signed(t.net)+' USDT<div class="tiny" style="text-align:right">'+(pct==null?'—':signed(pct,2)+'%')+'</div></div></div><div class="trade-grid"><div class="pair"><div class="key">RSI wejście</div><div class="val">'+f(t.rsi,2)+'</div></div><div class="pair"><div class="key">RSI ostatnia świeca 5m przed wyjściem</div><div class="val">'+f(t.rsiExit,2)+'</div></div><div class="pair"><div class="key">RSI min / max · 5m</div><div class="val">'+f(t.rsiMin,2)+' / '+f(t.rsiMax,2)+'</div></div><div class="pair"><div class="key">Wielkość pozycji</div><div class="val">'+(t.notional==null?'—':f(t.notional,2)+' USDT')+'</div></div></div>'+indicatorButton(t)+'</article>';
  }).join(''):'<div class="empty">Brak zapisanych zamknięć w tym okresie.</div>';
 }
 const TARGET_DAILY_PCT=1.1569549910037311;
@@ -809,3 +971,4 @@ refresh();
 </script>
 </body>
 </html>
+
