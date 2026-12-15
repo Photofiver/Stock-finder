@@ -40,9 +40,9 @@ header{margin-bottom:16px;flex-wrap:wrap}
 .toolbar b{margin-right:auto;font-size:17px;color:white}
 .toolbar time{font-variant-numeric:tabular-nums;margin-right:10px}
 .toolbar button,dialog button{background:#18263b;color:#deebff;border:1px solid #344862;border-radius:10px;padding:7px 12px;font:inherit;font-weight:700;cursor:pointer}
-#viewport{overflow:hidden;position:relative;touch-action:none;cursor:grab;user-select:none}
+#viewport{overflow:hidden;position:relative;cursor:grab;user-select:none}
 #world,#edges{position:absolute;inset:0;transform-origin:0 0}
-#world button{position:absolute;transform:translate(-50%,-50%);font:inherit;color:white;cursor:pointer;touch-action:none}
+#world button{position:absolute;transform:translate(-50%,-50%);font:inherit;color:white;cursor:pointer}
 #world button:focus-visible,.toolbar button:hover{outline:2px solid white}
 #edges{overflow:visible;pointer-events:none}
 .flow{stroke-dasharray:3 80;stroke-linecap:round;animation:travel 4s linear infinite}
@@ -88,7 +88,7 @@ dialog meter{width:100%;height:20px}
 #world .branch{font-size:13px;padding:8px 3px}.branch b{font-size:15px}
 #world .leaf{font-size:11px;padding:5px 8px}.leaf b{font-size:13px}
 #robot{scale:.67;transform-origin:0 0}
-#viewport{touch-action:pan-y}
+
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .app{overflow-wrap:anywhere}.app>*{min-width:0}
@@ -104,7 +104,16 @@ dialog meter{width:100%;height:20px}
 .paused .branch .trace,.paused .gauge i{animation:none}
 @media(max-width:410px){.toolbar b{font-size:13px}.toolbar button{padding:6px}.toolbar{gap:4px}}
 </style>
-</head>
+<style>
+@media(max-width:480px){
+ .strategy-tabs button{flex:1 1 42%;padding:8px 4px;font-size:12px}
+ .strategy-tabs button:first-child{flex-basis:100%}
+ header{margin-bottom:10px}
+ .scope{margin-bottom:10px}
+ #world .leaf{line-height:1.25}
+ #world .branch{line-height:1.25}
+}
+</style></head>
 <body>
 <main class="app">
 <header>
@@ -125,7 +134,7 @@ dialog meter{width:100%;height:20px}
    </button>
   </div>
  </div>
- <div class="guide">Kliknij gałąź, by ją rozwinąć lub zwinąć. Wybierz odczyt, by zobaczyć szczegóły. Przeciągnij mapę lub użyj przycisków powiększenia. Kliknij procent, by wrócić do widoku początkowego.</div>
+ <div class="guide">Kliknij gałąź, by ją rozwinąć lub zwinąć. Wybierz odczyt, by zobaczyć szczegóły. Po powiększeniu przyciskiem + możesz przesuwać mapę w bok. Kliknij procent, by wrócić do widoku początkowego.</div>
 </section>
 <dialog id="inspector" aria-labelledby="heading">
  <form method="dialog"><button aria-label="Zamknij">×</button></form>
@@ -495,18 +504,19 @@ function inspect(i,j){
  if(!$('inspector').open)$('inspector').showModal();
 }
 $('inspector').onclose=()=>selected=null;
+const scrollLayout=()=>mobile.matches||navigator.maxTouchPoints>0;
 function transform(){
  dx=Math.min(0,Math.max(W*(1-zoom),dx));dy=Math.min(0,Math.max(H*(1-zoom),dy));
  world.style.transform='translate('+dx+'px,'+dy+'px) scale('+zoom+')';
  $('fit').textContent=Math.round(zoom*100)+'%';
- port.style.touchAction=mobile.matches?'pan-y':'none';
- if(mobile.matches){dy=0;port.style.height=H*zoom+'px';world.style.transform='translateX('+dx+'px) scale('+zoom+')'}
+ port.style.touchAction=zoom===1?'auto':'pan-y pinch-zoom';
+ if(scrollLayout()){dy=0;port.style.height=H*zoom+'px';world.style.transform='translateX('+dx+'px) scale('+zoom+')'}
 }
 function layout(){
  W=port.clientWidth;
  const small=mobile.matches;
  H=small?194+groups.reduce((h,g,i)=>h+(expanded.has(i)?182:110),0):650;
- port.style.height=H*(small?zoom:1)+'px';
+ port.style.height=H*(scrollLayout()?zoom:1)+'px';
  const cx=W/2,cy=small?90:H/2;
  function place(el,x,y,w){
    el.style.left=x+'px';el.style.top=y+'px';
@@ -594,28 +604,26 @@ port.onwheel=e=>{
  const rect=port.getBoundingClientRect();
  scaleTo(zoom*(e.deltaY>0?.9:1.1),e.clientX-rect.left,e.clientY-rect.top);
 };
-let points=new Map(),moved=false;
+// Let the browser handle vertical swipes and pinch zoom, even over buttons.
+let drag=null,moved=false;
 port.onpointerdown=e=>{
- if(!points.size)moved=false;
- points.set(e.pointerId,[e.clientX,e.clientY]);
- e.target.setPointerCapture(e.pointerId);
+ moved=false;
+ if(zoom===1||!e.isPrimary){drag=null;return}
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY};
 };
 port.onpointermove=e=>{
- const prev=points.get(e.pointerId);
- if(!prev)return;
- const [x,y]=prev,other=[...points.values()].find(p=>p!==prev);
- if(!moved&&Math.hypot(e.clientX-x,e.clientY-y)<5)return;
- moved=true;
- if(other){
-   const r=port.getBoundingClientRect();
-   scaleTo(zoom*Math.hypot(e.clientX-other[0],e.clientY-other[1])/Math.max(1,Math.hypot(x-other[0],y-other[1])),(x+other[0])/2-r.left,(y+other[1])/2-r.top);
- }else{
-   if(zoom===1)scaleTo(1.2,x-port.getBoundingClientRect().left,y-port.getBoundingClientRect().top);
-   dx+=e.clientX-x;dy+=e.clientY-y;transform();
+ if(!drag||drag.id!==e.pointerId)return;
+ const x=e.clientX-drag.x,y=e.clientY-drag.y;
+ if(!moved){
+   if(Math.hypot(x,y)<7)return;
+   if(scrollLayout()&&Math.abs(y)>=Math.abs(x)){drag=null;return}
+   port.setPointerCapture(e.pointerId);
+   moved=true;
  }
- points.set(e.pointerId,[e.clientX,e.clientY]);
+ dx+=x;dy+=y;transform();
+ drag.x=e.clientX;drag.y=e.clientY;
 };
-port.onpointerup=port.onpointercancel=e=>points.delete(e.pointerId);
+port.onpointerup=port.onpointercancel=()=>{drag=null};
 port.addEventListener('click',e=>{if(moved&&e.detail)e.stopPropagation()},true);
 world.onfocusin=e=>{
  if(!e.target.matches('button:focus-visible')||zoom===1)return;
@@ -632,7 +640,7 @@ function tick(){$('clock').textContent=clock.format(new Date())+' UK'}
 tick();setInterval(tick,1000);
 updateMap();
 new ResizeObserver(()=>{if(port.clientWidth!==W)layout()}).observe(port);
-mobile.addEventListener('change',layout);
+mobile.addEventListener('change',()=>{zoom=1;layout()});
 refresh();
 </script>
 </body>
