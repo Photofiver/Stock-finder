@@ -168,12 +168,42 @@ dialog meter{width:100%;height:20px}
  <div id="positions" class="cards"><div class="empty">Wczytywanie…</div></div>
 </section>
 <section id="ledger" class="panel">
- <div class="panel-head"><div><h2>Historia transakcji</h2><span class="meta" id="historyCount">Zweryfikowane PnL zawiera prowizje</span><div class="meta" id="rsiCoverage">RSI min/max: odczytywanie audytu…</div></div><span class="badge">Ostatnie 60 w okresie</span></div>
+ <div class="panel-head"><div><h2>Historia transakcji</h2><span class="meta" id="historyCount">Zweryfikowane PnL zawiera prowizje</span><div class="meta" id="rsiCoverage">RSI min/max: odczytywanie audytu…</div></div><span class="badge">Od najnowszych</span></div>
  <div id="history" class="cards"><div class="empty">Wczytywanie…</div></div>
  <p class="section-note">RSI min/max obejmuje wejście i w pełni zamknięte świece 5m podczas pozycji. RSI wyjścia pochodzi z ostatniej zamkniętej świecy przed zamknięciem zlecenia, nie z dokładnej sekundy wyjścia. Brakujących wartości nie zgadujemy.</p>
 </section>
 <footer>Panel jest publiczny, ponieważ repozytorium jest publiczne. Nie zawiera kluczy API, przycisków kupna/sprzedaży ani funkcji modyfikujących bota.<div>Źródło: <a href="https://github.com/Photofiver/Stock-finder" target="_blank" rel="noopener noreferrer">GitHub · Stock-finder</a></div></footer>
 </main>
+<style>
+.signals,#signalsDialog select{display:block;width:100%;margin:12px 0 0;padding:11px;background:#153044;color:#83ecff;font:inherit;font-weight:650;border:1px solid #34718a;border-radius:12px;cursor:pointer}
+#signalsDialog{--c:#62e0ee;width:min(540px,96vw);padding:16px;overflow-wrap:anywhere}
+#signalsDialog p{margin:8px 0;font-size:13px}
+#signalsDialog svg{display:block;height:auto;cursor:crosshair}
+#signalRange{width:100%;margin:0;height:30px;accent-color:#ffbd57}
+#signalNote,#readings{display:block;padding:10px;background:#0a1321;border-radius:10px;color:#ffca75;margin:10px 0}
+#readings{color:white;font-variant-numeric:tabular-nums}
+#readings b{display:inline-block;width:64px}
+#readings div:first-child b{color:#54dcef}
+#readings div:nth-child(2) b{color:#c49bff}
+#signalsDialog button:disabled{opacity:.4}
+#signalsDialog form{margin-left:8px}
+</style>
+<dialog id="signalsDialog" aria-labelledby="instrument">
+ <form method="dialog"><button aria-label="Zamknij wykres">×</button></form>
+ <h2 id="instrument"></h2>
+ <p id="signalStatus" role="status"></p>
+ <div id="signalBody" hidden>
+  <select aria-label="Porównanie wskaźników" id="compare"><option value="m">RSI i MFI · 15 min</option><option value="c">RSI i cena · 15 min</option></select>
+  <strong id="signalNote"></strong>
+  <small><span style="color:#54dcef">RSI</span> i <span style="color:#c49bff">MFI</span> (0–100) · cena poniżej · złote punkty oznaczają początki rozjazdów</small>
+  <div id="plot"></div>
+  <input id="signalRange" type="range" min="0" aria-label="Wybierz świecę">
+  <div id="moment"></div><div id="readings"></div>
+  <button id="prevSignal" type="button">‹ Poprzedni</button> <button id="nextSignal" type="button">Następny ›</button>
+  <p>Rozjazd zaczyna się, gdy jedna wartość rośnie, a druga spada względem odczytu sprzed trzech świec. Kolejne takie odczyty tworzą jeden okres.</p>
+  <p>RSI mierzy dynamikę ceny, a MFI uwzględnia też wolumen. Obliczenia z zamknięć 5 min zaczynają się od ostatniej świecy przed wejściem. Mogą się różnić od sygnału bota w chwili zlecenia.</p>
+ </div>
+</dialog>
 <script>
 'use strict';
 const SOURCE='https://raw.githubusercontent.com/Photofiver/Stock-finder/gh-pages/live_dashboard.json';
@@ -190,6 +220,140 @@ const fmtDate=ms=>{const v=n(ms);return v?new Intl.DateTimeFormat('pl-PL',{timeZ
 const diff=v=>v==null?'neutral':v>0?'positive':v<0?'negative':'neutral';
 let view={period:'all',mode:'current',history:[],resetRows:null,resetCount:0,positions:[],trades:{},meta:{},audit:{},lastFetched:0};
 let busy=false;
+const STEP=300000;
+function indicatorButton(t){
+ const key=[t.inst,t.opened??t.opened_ms,t.closed??0].join('|');
+ return '<button type="button" class="signals" data-key="'+safe(key)+'">Wskaźniki i rozjazdy · 5 min ›</button>';
+}
+async function candlesFor(inst,start,end,signal){
+ const rows=new Map();
+ let cursor=end;
+ const from=start-200*STEP;
+ for(let page=0;page<20&&cursor>from;page++){
+   const params=new URLSearchParams({instId:inst,bar:'5m',limit:'300',after:String(cursor)});
+   const response=await fetch('https://openapi.blofin.com/api/v1/market/candles?'+params,{signal,credentials:'omit'});
+   if(!response.ok)throw Error();
+   const data=await response.json();
+   if(String(data.code)!=='0'||!Array.isArray(data.data))throw Error();
+   let oldest=cursor;
+   for(const bar of data.data){
+     const time=n(bar[0]);
+     if(time==null||time>=cursor||time%STEP)continue;
+     oldest=Math.min(oldest,time);
+     if(time<from||String(bar[8])!=='1')continue;
+     const [h,l,c,v]=[2,3,4,6].map(i=>n(bar[i]));
+     if(h>=c&&c>=l&&l>0&&v!=null&&v>=0)rows.set(time,{time:time+STEP,c,typ:(h+l+c)/3,v});
+   }
+   if(oldest===cursor)break;
+   cursor=oldest;
+ }
+ const bars=[...rows.values()].sort((a,b)=>a.time-b.time);
+ if(!bars.length||bars[0].time>start-14*STEP||bars.at(-1).time!==end||bars.some((b,i)=>i&&b.time-bars[i-1].time!==STEP))return [];
+ return bars;
+}
+function indicators(bars,start){
+ // Wilder RSI on up to 200 candles. MFI uses typical price and base volume.
+ const ratio=(up,down)=>up+down?100*up/(up+down):null;
+ const out=[];
+ for(let i=14;i<bars.length;i++){
+   const b=bars[i];
+   if(b.time<start)continue;
+   let gain=0,loss=0,pos=0,neg=0;
+   const first=Math.max(1,i-198);
+   for(let k=first;k<=i;k++){
+     const diff=bars[k].c-bars[k-1].c;
+     const up=Math.max(diff,0),down=Math.max(-diff,0);
+     if(k-first<14){gain+=up/14;loss+=down/14}
+     else{gain=(13*gain+up)/14;loss=(13*loss+down)/14}
+     if(k>i-14){
+       const a=bars[k],flow=a.typ*a.v;
+       if(a.typ>bars[k-1].typ)pos+=flow;
+       if(a.typ<bars[k-1].typ)neg+=flow;
+     }
+   }
+   out.push({time:b.time,c:b.c,r:ratio(gain,loss),m:ratio(pos,neg)});
+ }
+ return out;
+}
+function drawSignals(rows){
+ const price=$('compare').value==='c',key=price?'c':'m';
+ const value=(v,k)=>v==null?'—':k==='c'?v.toLocaleString('pl-PL',{maximumSignificantDigits:9}):f(v);
+ const events=[];
+ let active=false,missing=false;
+ rows.forEach((b,i)=>{
+   if(i<3)return;
+   const a=rows[i-3];
+   const valid=[b.r,a.r,b[key],a[key]].every(Number.isFinite);
+   missing||=!valid;
+   const opposite=valid&&(b.r-a.r)*(b[key]-a[key])<0;
+   if(opposite&&!active)events.push(i);
+   active=opposite;
+ });
+ const x=i=>10+380*i/(rows.length-1);
+ const prices=rows.map(b=>b.c),min=Math.min(...prices),span=Math.max(...prices)-min;
+ const y=(b,k)=>k==='c'?143-(span?42*(b.c-min)/span:21):90-b[k]*.8;
+ const path=k=>rows.map((b,i)=>b[k]==null?'':(i&&rows[i-1][k]!=null?'L':'M')+x(i)+' '+y(b,k)).join(' ');
+ $('plot').innerHTML='<svg viewBox="0 0 400 155" aria-hidden="true">'+
+ '<path stroke="#394d67" d="M10 10H390M10 50H390M10 90H390M10 145H390"/>'+
+ ['r','m','c'].map((k,i)=>'<path fill="none" stroke="'+['#54dcef','#c49bff','#a9b9ce'][i]+'" stroke-width="1.6" d="'+path(k)+'"/>').join('')+
+ events.map(i=>'<circle cx="'+x(i)+'" cy="'+y(rows[i],'r')+'" r="3" fill="#ffbd57"/>').join('')+
+ '<path id="cursorLine" stroke="#ffbd57" stroke-dasharray="4 2" d="M0 4V150"/></svg>';
+ $('signalNote').textContent=events.length?'Pierwszy rozjazd · '+fmtDate(rows[events[0]].time)+' UK · łącznie '+events.length:rows.length<4?'Za mało świec na porównanie 15 min.':missing?'Brak potwierdzonego rozjazdu. Część odczytów jest niedostępna.':'Brak rozjazdu w badanym okresie.';
+ const range=$('signalRange');
+ range.max=rows.length-1;
+ function select(i){
+   range.value=i;
+   const a=rows[i-3],b=rows[i];
+   $('cursorLine').setAttribute('transform','translate('+x(i)+' 0)');
+   $('moment').textContent=(a?fmtDate(a.time)+' → ':'')+fmtDate(b.time)+' UK';
+   $('readings').innerHTML=['r','m','c'].map((k,j)=>'<div><b>'+['RSI 14','MFI 14','Cena'][j]+'</b> '+(a?value(a[k],k)+' → ':'')+value(b[k],k)+'</div>').join('');
+   $('prevSignal').disabled=!events.some(v=>v<i);
+   $('nextSignal').disabled=!events.some(v=>v>i);
+ }
+ $('prevSignal').onclick=()=>select(events.filter(v=>v<+range.value).at(-1));
+ $('nextSignal').onclick=()=>select(events.find(v=>v>+range.value));
+ range.oninput=()=>select(+range.value);
+ $('plot').onclick=e=>{
+   const box=$('plot').querySelector('svg').getBoundingClientRect();
+   select(Math.round(Math.min(1,Math.max(0,((e.clientX-box.left)*400/box.width-10)/380))*(rows.length-1)));
+ };
+ select(events[0]??rows.length-1);
+}
+let marketRequest;
+$('signalsDialog').onclose=()=>marketRequest?.abort();
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('button.signals');
+ if(!button)return;
+ const [inst,open,close]=button.dataset.key.split('|');
+ const start=Math.floor(+open/STEP)*STEP,end=Math.floor((+close||view.meta.snapshotAt)/STEP)*STEP;
+ $('instrument').textContent=inst+' · '+fmtDate(open)+' UK';
+ $('signalBody').hidden=true;
+ $('signalStatus').textContent='Pobieram zamknięte świece BloFin…';
+ $('signalsDialog').showModal();
+ if(!start||!end||end<=start){
+   $('signalStatus').textContent='Brak pełnego odczytu po wejściu.';
+   return;
+ }
+ const request=marketRequest=new AbortController();
+ const timeout=setTimeout(()=>request.abort(),30000);
+ try{
+   const bars=await candlesFor(inst,start,end,request.signal);
+   if(request!==marketRequest)return;
+   if(!bars.length){
+     $('signalStatus').textContent='Brakuje ciągłej historii świec. Nie można ustalić rozjazdu.';
+     return;
+   }
+   const rows=indicators(bars,start);
+   $('signalStatus').textContent='BloFin · '+fmtDate(start)+' – '+fmtDate(end)+' UK · '+(+close?'do zamknięcia':'do ostatniego zapisu bota');
+   $('signalBody').hidden=false;
+   $('compare').value='m';
+   $('compare').onchange=()=>drawSignals(rows);
+   drawSignals(rows);
+ }catch(error){
+   if(request===marketRequest)$('signalStatus').textContent='Nie udało się pobrać świec. Zamknij okno i spróbuj ponownie.';
+ }finally{clearTimeout(timeout)}
+});
+
 function compactTrade(t){
  const snap=t.signal_snapshot||{};
  return {currentRsi89:t.side==='SHORT' && snap.rsi89_short_entry===true,inst:String(t.inst||''),side:String(t.side||''),opened:n(t.opened_ms),closed:n(t.closed_ms),net:n(t.net_pnl_usdt),notional:n(t.notional_usdt),reason:String(t.reason||''),rsi:n(snap.rsi14??snap.rsi??t.entry_rsi14),rsiExit:n(t.exit_rsi14??t.rsi_exit),rsiMin:n(t.rsi_min??t.rsi14_min),rsiMax:n(t.rsi_max??t.rsi14_max),strategy:String(t.strategy||''),result:String(t.result||'')};
@@ -244,10 +408,10 @@ function display(){
  }).join(''):'<div class="empty">Brak potwierdzonej historii kapitału po resecie.</div>';
  $('historyCount').textContent=a.length+' transakcji '+(view.mode==='current'?'obecne RSI':view.mode==='rsi89'?'RSI 89 od początku':'łącznie')+' w wybranym okresie';
  chart(dailyFiltered);
- const newest=a.slice(-60).reverse();
+ const newest=a.slice().reverse();
  $('history').innerHTML=newest.length?newest.map(t=>{
   const pct=t.net!=null && t.notional>0?100*t.net/t.notional:null;
-  return '<article class="trade"><div class="trade-top"><div><span class="symbol">'+safe(t.inst.replace(/-USDT$/,''))+'</span><span class="side">'+safe(t.side)+'</span><div class="trade-sub">'+safe(fmtDate(t.closed))+'</div></div><div class="profit '+diff(t.net)+'">'+signed(t.net)+' USDT<div class="tiny" style="text-align:right">'+(pct==null?'—':signed(pct,2)+'%')+'</div></div></div><div class="trade-grid"><div class="pair"><div class="key">RSI wejście</div><div class="val">'+f(t.rsi,2)+'</div></div><div class="pair"><div class="key">RSI ostatnia świeca 5m przed wyjściem</div><div class="val">'+f(t.rsiExit,2)+'</div></div><div class="pair"><div class="key">RSI min / max · 5m</div><div class="val">'+f(t.rsiMin,2)+' / '+f(t.rsiMax,2)+'</div></div><div class="pair"><div class="key">Wielkość pozycji</div><div class="val">'+(t.notional==null?'—':f(t.notional,2)+' USDT')+'</div></div></div></article>';
+  return '<article class="trade"><div class="trade-top"><div><span class="symbol">'+safe(t.inst.replace(/-USDT$/,''))+'</span><span class="side">'+safe(t.side)+'</span><div class="trade-sub">'+safe(fmtDate(t.closed))+'</div></div><div class="profit '+diff(t.net)+'">'+signed(t.net)+' USDT<div class="tiny" style="text-align:right">'+(pct==null?'—':signed(pct,2)+'%')+'</div></div></div><div class="trade-grid"><div class="pair"><div class="key">RSI wejście</div><div class="val">'+f(t.rsi,2)+'</div></div><div class="pair"><div class="key">RSI ostatnia świeca 5m przed wyjściem</div><div class="val">'+f(t.rsiExit,2)+'</div></div><div class="pair"><div class="key">RSI min / max · 5m</div><div class="val">'+f(t.rsiMin,2)+' / '+f(t.rsiMax,2)+'</div></div><div class="pair"><div class="key">Wielkość pozycji</div><div class="val">'+(t.notional==null?'—':f(t.notional,2)+' USDT')+'</div></div></div>'+indicatorButton(t)+'</article>';
  }).join(''):'<div class="empty">Brak zapisanych zamknięć w tym okresie.</div>';
 }
 const TARGET_DAILY_PCT=1.1569549910037311;
@@ -322,7 +486,7 @@ function showPositions(){
  const a=view.positions;
  $('positions').innerHTML=a.length?a.map(p=>{
   const s=p.signal_snapshot||{},r=n(s.rsi14??s.rsi),since=p.opened_ms||0;
-  return '<article class="trade"><div class="trade-top"><div><span class="symbol">'+safe(p.inst||'—')+'</span><span class="side">'+safe(p.side||'')+'</span><div class="trade-sub">Otwarto: '+safe(fmtDate(since))+'</div></div><span class="badge '+(p.side==='LONG'?'green':'red')+'">OTWARTA</span></div><div class="trade-grid"><div class="pair"><div class="key">RSI wejście</div><div class="val">'+f(r,2)+'</div></div><div class="pair"><div class="key">Pozycja</div><div class="val">'+(n(p.notional_usdt)==null?'—':f(n(p.notional_usdt),2)+' USDT')+'</div></div><div class="pair"><div class="key">TP / SL (cena)</div><div class="val">'+safe(p.tp||'—')+' / '+safe(p.sl||'—')+'</div></div><div class="pair"><div class="key">Status zabezpieczeń</div><div class="val">'+safe(p.protection_status||'—')+'</div></div></div></article>';
+  return '<article class="trade"><div class="trade-top"><div><span class="symbol">'+safe(p.inst||'—')+'</span><span class="side">'+safe(p.side||'')+'</span><div class="trade-sub">Otwarto: '+safe(fmtDate(since))+'</div></div><span class="badge '+(p.side==='LONG'?'green':'red')+'">OTWARTA</span></div><div class="trade-grid"><div class="pair"><div class="key">RSI wejście</div><div class="val">'+f(r,2)+'</div></div><div class="pair"><div class="key">Pozycja</div><div class="val">'+(n(p.notional_usdt)==null?'—':f(n(p.notional_usdt),2)+' USDT')+'</div></div><div class="pair"><div class="key">TP / SL (cena)</div><div class="val">'+safe(p.tp||'—')+' / '+safe(p.sl||'—')+'</div></div><div class="pair"><div class="key">Status zabezpieczeń</div><div class="val">'+safe(p.protection_status||'—')+'</div></div></div>'+indicatorButton(p)+'</article>';
  }).join(''):'<div class="empty">Brak otwartych pozycji w zapisanym stanie.</div>';
 }
 function renderSummary(){
@@ -499,7 +663,7 @@ function inspect(i,j){
  '<p><a href="#'+(isOpen?'openPanel':target)+'">Przejdź do sekcji ↓</a></p>'+
  (a.list?'<p>Pozycje · '+Math.min(list.length,30)+' z '+list.length+'</p>':'')+
  list.slice(0,30).map(t=>'<details><summary><b class="'+diff(t.net??null)+'">'+(isOpen?'Otwarte':signed(t.net))+'</b>'+safe(t.inst||'—')+' · '+safe(t.side||'')+'</summary><p>'+safe(fmtDate(t.opened||t.opened_ms))+' (UK)<br>RSI wejścia '+f(t.rsi??n(t.signal_snapshot?.rsi14??t.signal_snapshot?.rsi))+
- (isOpen?'':' · wyjścia '+f(t.rsiExit)+'<br>RSI min / maks. '+f(t.rsiMin)+' / '+f(t.rsiMax)+'<br>Zamknięcie '+safe(fmtDate(t.closed))+' (UK)<br>'+safe(t.reason))+'</p></details>').join('');
+ (isOpen?'':' · wyjścia '+f(t.rsiExit)+'<br>RSI min / maks. '+f(t.rsiMin)+' / '+f(t.rsiMax)+'<br>Zamknięcie '+safe(fmtDate(t.closed))+' (UK)<br>'+safe(t.reason))+'</p>'+indicatorButton(t)+'</details>').join('');
  $('report').querySelector('a').onclick=()=>$('inspector').close();
  if(!$('inspector').open)$('inspector').showModal();
 }
