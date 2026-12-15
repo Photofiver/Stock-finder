@@ -32,7 +32,35 @@ header{display:flex;justify-content:space-between;gap:12px;align-items:center;ma
 @media(max-width:720px){.app{padding:17px 12px 45px}.target-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.target-panel{padding:16px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:15px}.cards,.rsi-list{grid-template-columns:1fr}.chart-wrap{height:230px}.notice{align-items:flex-start}.stat{padding:14px 12px}.stat .value{font-size:24px}}
 @media(max-width:360px){.status{font-size:10px;padding:6px 8px}.name{font-size:17px}.refresh{padding:7px}.stat .value{font-size:21px}}
 </style>
-</head>
+<style>
+:root{--bg:#070c17;--panel:#101a2b;--muted:#aabbd0}
+header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:20px}
+h1{font-size:clamp(28px,4vw,42px);letter-spacing:-1.5px}
+.stats{position:relative;isolation:isolate;grid-template-columns:29% 1fr 29%;gap:18px 0;padding:24px 4%;border:1px solid #273951;border-radius:24px;background:radial-gradient(ellipse at center,#17486675,transparent 65%),radial-gradient(#24364e 1px,transparent 1px) center/18px 18px,#09111f}
+.links{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.stat,.hub{font:inherit;color:inherit;cursor:pointer;text-align:left;transition:transform .2s,border-color .2s}
+.stats .stat{position:relative;background:linear-gradient(120deg,#17273b,#0c1525);border-color:#34465e;padding:14px 16px;box-shadow:inset 0 1px #ffffff0d,0 8px 16px #03071566}
+.stat:after{content:'';position:absolute;right:15px;top:20px;width:6px;height:6px;border:solid var(--tone);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.stats .label{padding-right:16px;color:#cad9eb}
+.stats .label:before{content:'';display:inline-block;width:8px;height:8px;background:var(--tone);box-shadow:0 0 12px var(--tone);border-radius:50%;margin-right:7px}
+.stats .stat:hover,.stats .stat:focus-visible{border-color:var(--tone);transform:translateY(-3px)}
+.stat meter{display:block;width:100%;height:10px;margin-top:6px;accent-color:var(--green)}
+.hub{grid-area:1/2/4/3;align-self:center;justify-self:center;width:min(100%,320px);aspect-ratio:1;position:relative;border:0;background:transparent;text-align:center;display:grid;place-content:center;gap:4px;color:#aaebff;font-size:13px}
+.hub canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.hub strong{font-size:clamp(18px,2.5vw,30px);color:white;text-shadow:0 2px 9px #030917}
+.hub:hover{transform:scale(1.04)}
+.mapInfo{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:#132439;border-radius:14px;padding:16px;margin-top:10px}
+.mapInfo[hidden]{display:none}.mapInfo span{flex:1 1 320px}.mapInfo a{color:#80e6ff}.mapInfo button{background:none;color:white;border:0;font-size:22px;cursor:pointer}
+section{scroll-margin-top:12px}
+section:target{outline:2px solid #61c9ff}
+@media(max-width:760px){
+.stats{grid-template-columns:1fr 1fr;padding:10px;gap:12px}
+.hub{grid-area:1/1/2/3;width:216px}
+.stats .stat{padding:12px 9px}.stats .value{font-size:18px}.stats .label{font-size:11px}
+.stat:after{right:9px}.app{overflow-wrap:anywhere}header{flex-wrap:wrap}.app>*{min-width:0}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.stats button{transition:none}}
+</style></head>
 <body>
 <main class="app">
 <header>
@@ -40,17 +68,22 @@ header{display:flex;justify-content:space-between;gap:12px;align-items:center;ma
  <div id="status" class="status warn">ŁADOWANIE</div>
 </header>
 <div class="eyebrow">PHOTOFIVER / STOCK-FINDER</div>
-<h1>Twój bot. Jeden panel.</h1>
-<p class="intro">Pozycje, potwierdzone wyniki netto, RSI i historia transakcji. Lekki podgląd GitHub odświeżany co 5 minut.</p>
+<h1>Mapa wyników bota</h1>
+<p class="intro">Kliknij wskaźnik, aby zobaczyć szczegóły. Dane odświeżają się co 5 minut.</p>
 <div class="strategy-tabs" role="group" aria-label="Zakres wyników"><button type="button" data-mode="current" class="active">Obecna reguła RSI · od 29.10</button><button type="button" data-mode="rsi89">RSI 89 od początku</button><button type="button" data-mode="all">Wszystkie testy</button></div>
 <p id="scope" class="scope">Obecna reguła wejścia SHORT RSI powyżej 89, od 29.10.2026 (UK).</p>
-<section class="stats" aria-label="Podsumowanie">
- <div class="stat"><span class="label" id="netLabel">Netto · obecne RSI</span><div class="value" id="net">—</div><span class="under" id="netUnder">USDT · z potwierdzonych zamknięć</span></div>
- <div class="stat"><span class="label" id="winLabel">Skuteczność obecnego RSI</span><div class="value" id="winrate">—</div><span class="under" id="winUnder">Wygrane / rozliczone</span></div>
- <div class="stat"><span class="label">Otwarte pozycje</span><div class="value" id="opened">—</div><span class="under">Monitorowane przez bota</span></div>
- <div class="stat"><span class="label" id="totalLabel">Zamknięte · obecne RSI</span><div class="value" id="total">—</div><span class="under" id="totalUnder">Potwierdzone transakcje RSI</span></div>
+<section class="stats" aria-label="Mapa wyników">
+<svg id="links" class="links" aria-hidden="true" fill="none" stroke-width="2"></svg>
+<button class="hub" id="hub" data-to="goal" data-info="Kapitał operacyjny zawiera dodatkowy przydział. Jest liczony od resetu, niezależnie od filtra RSI."><canvas id="orb" width="640" height="640" aria-hidden="true"></canvas>Kapitał operacyjny<strong id="balance">—</strong>USDT · cel</button>
+<button class="stat" style="--tone:#45e6bc" data-to="ledger" data-info="Suma wyników zamkniętych transakcji po prowizjach dla wybranej strategii."><span class="label" id="netLabel">Netto · obecne RSI</span><div class="value" id="net">—</div><span class="under" id="netUnder">USDT · z potwierdzonych zamknięć</span></button>
+<button class="stat" style="--tone:#80ccff" data-to="ledger" data-info="Odsetek wygranych wśród transakcji z zyskiem lub stratą. Wyniki zerowe są pomijane."><span class="label" id="winLabel">Skuteczność obecnego RSI</span><div class="value" id="winrate">—</div><span class="under" id="winUnder">Wygrane / rozliczone</span><meter hidden id="hit" aria-label="Skuteczność" max="1"></meter></button>
+<button class="stat" style="--tone:#ffbd66" data-to="openPanel" data-info="Wszystkie aktualnie monitorowane pozycje. Filtr strategii dotyczy tylko zamkniętych transakcji."><span class="label">Otwarte pozycje</span><div class="value" id="opened">—</div><span class="under">Monitorowane przez bota</span></button>
+<button class="stat" style="--tone:#bb98ff" data-to="ledger" data-info="Liczba rozliczonych transakcji w wybranym zakresie, również tych z wynikiem zerowym."><span class="label" id="totalLabel">Zamknięte · obecne RSI</span><div class="value" id="total">—</div><span class="under" id="totalUnder">Potwierdzone transakcje RSI</span></button>
+<button class="stat" style="--tone:#5edfff" data-to="ledger" data-info="Wynik netto podzielony przez liczbę rozliczonych transakcji w wybranym zakresie."><span class="label">Średnia na transakcję</span><div class="value" id="average">—</div><span class="under">Po prowizjach</span></button>
+<button class="stat" style="--tone:#f49eca" data-to="ledger" data-info="Suma dodatnich wyników podzielona przez wartość bezwzględną sumy strat. Powyżej 1 zyski przewyższają straty."><span class="label">Profit factor</span><div class="value" id="factor">—</div><span class="under" id="factorNote">Suma zysków / suma strat</span></button>
 </section>
-<section class="target-panel" aria-label="Cel 120000 USDT">
+<div class="mapInfo" id="mapInfo" hidden><span id="detailText"></span><a id="jump"></a><button id="dismiss" aria-label="Zamknij">×</button></div>
+<section id="goal" class="target-panel" aria-label="Cel 120000 USDT">
  <div class="target-head"><div><div class="eyebrow">CEL · 120 000 USDT</div><h2>Dni do celu</h2></div><div class="target-days" id="daysToTarget">—</div></div>
  <p class="meta" id="targetExplanation">Prognoza obliczana z tempa wzrostu kapitału od resetu.</p>
  <div class="target-progress"><div class="target-progress-fill" id="targetProgress"></div></div>
@@ -65,7 +98,7 @@ header{display:flex;justify-content:space-between;gap:12px;align-items:center;ma
  <p class="target-disclaimer">Prognoza, nie gwarancja. Zakłada utrzymanie dotychczasowego tempa wzrostu, bez przyszłych przydziałów.</p>
 </section>
 <div class="notice"><div><strong id="updateTime">Odczytywanie danych…</strong><div id="scanInfo">Źródło: publiczna migawka GitHub · tylko odczyt</div></div><button id="refresh" class="refresh" type="button">Odśwież</button></div>
-<section class="panel">
+<section id="progressPanel" class="panel">
  <div class="panel-head"><div><h2>Postęp kapitału do 120 000 USDT</h2><div class="meta" id="chartInfo">Narastający kapitał w USDT po zamkniętych transakcjach · od resetu</div></div><div class="pills" role="group" aria-label="Okres"><button class="pill" data-period="24h">24 h</button><button class="pill" data-period="3d">3 dni</button><button class="pill" data-period="7d">7 dni</button><button class="pill" data-period="30d">30 dni</button><button class="pill active" data-period="all">Całość</button></div></div>
  <div class="daily-legend"><span><i class="daily-key daily-green"></i> Rzeczywisty kapitał (USDT)</span><span><i class="daily-key daily-blue"></i> Plan +1,157% dziennie</span></div>
  <div class="chart-wrap"><div id="chart" role="img" aria-label="Narastający kapitał operacyjny po zamkniętych transakcjach w USDT oraz planowany wzrost kapitału"><div class="empty">Ładowanie wykresu…</div></div></div>
@@ -73,11 +106,11 @@ header{display:flex;justify-content:space-between;gap:12px;align-items:center;ma
  <div id="dailyRows" class="daily-rows"><div class="empty">Wczytywanie dni…</div></div>
  <p class="section-note">Linia zielona pokazuje kapitał narastająco po zamkniętych transakcjach i prowizjach: w dniu bez transakcji pozostaje płaska, a nie spada do zera. Nie uwzględnia niezrealizowanych zysków i strat otwartych pozycji. Tabela niżej pokazuje osobno dzienny wynik procentowy. Wykres uwzględnia dodatkowy przydział 10 USDT od rzeczywistej daty jego dodania, a nie jako zysk. Linia niebieska to orientacyjny plan +1,157% na pełny dzień, a nie gwarancja.</p>
 </section>
-<section class="panel">
+<section id="openPanel" class="panel">
  <div class="panel-head"><h2>Otwarte pozycje</h2><span class="meta">Bez wykonywania zleceń</span></div>
  <div id="positions" class="cards"><div class="empty">Wczytywanie…</div></div>
 </section>
-<section class="panel">
+<section id="ledger" class="panel">
  <div class="panel-head"><div><h2>Historia transakcji</h2><span class="meta" id="historyCount">Zweryfikowane PnL zawiera prowizje</span><div class="meta" id="rsiCoverage">RSI min/max: odczytywanie audytu…</div></div><span class="badge">Ostatnie 60 w okresie</span></div>
  <div id="history" class="cards"><div class="empty">Wczytywanie…</div></div>
  <p class="section-note">RSI min/max obejmuje wejście i w pełni zamknięte świece 5m podczas pozycji. RSI wyjścia pochodzi z ostatniej zamkniętej świecy przed zamknięciem zlecenia, nie z dokładnej sekundy wyjścia. Brakujących wartości nie zgadujemy.</p>
@@ -244,6 +277,7 @@ function renderSummary(){
  const losses=items.filter(r=>r.net<0).length;
  const flat=items.filter(r=>r.net===0).length;
  const first=mode!=='all'&&items.length?Math.min(...items.map(r=>r.opened||r.closed||Infinity)):null;
+ mapSummary(items,wins,losses,net);
  const verified=true;
  $('net').textContent=verified? signed(net)+' USDT':'—';$('net').className='value '+diff(verified?net:null);
  $('winrate').textContent=verified&&wins+losses?f(wins*100/(wins+losses),2)+'%':'—';
@@ -269,6 +303,7 @@ function showTarget(){
  const meta=view.meta,start=n(meta.start),bonus=n(meta.bonus),earned=n(meta.earned),awardAt=n(meta.awardAt);
  const capital=start!=null&&earned!=null?start+earned:null;
  const operational=capital!=null&&bonus!=null?capital+bonus:null;
+ $('balance').textContent=operational==null?'—':f(operational,4);
  $('operational').textContent=operational==null?'—':f(operational,4)+' USDT';
  $('earned').textContent=earned==null?'—':signed(earned,4)+' USDT';
  $('earned').className=diff(earned);
@@ -358,6 +393,87 @@ let resizeTimer=0;window.addEventListener('resize',()=>{clearTimeout(resizeTimer
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-view.lastFetched>=INTERVAL)refresh();});
 setInterval(()=>{if(!document.hidden&&Date.now()-view.lastFetched>=INTERVAL)refresh();},30000);
 refresh();
+
+// The map uses the same settled trades and strategy filter as the summary.
+function mapSummary(items,wins,losses,net){
+ const gain=items.reduce((s,t)=>s+Math.max(0,t.net),0);
+ const cost=items.reduce((s,t)=>s+Math.max(0,-t.net),0);
+ $('factor').textContent=cost?f(gain/cost,2):'—';
+ $('factorNote').textContent=cost?'Suma zysków / suma strat':'Brak strat do porównania';
+ $('average').textContent=items.length?signed(net/items.length)+' USDT':'—';
+ $('hit').hidden=!(wins+losses);
+ $('hit').value=wins/(wins+losses||1);
+}
+function setupMap(){
+ const map=document.querySelector('.stats'),hub=$('hub'),canvas=$('orb'),ctx=canvas.getContext('2d');
+ const info=$('mapInfo');
+ let active;
+ function closeInfo(){
+   info.hidden=true;
+   if(active){active.setAttribute('aria-expanded','false');active.focus({preventScroll:true})}
+   active=null;
+ }
+ map.querySelectorAll('button').forEach(btn=>{
+   btn.setAttribute('aria-expanded','false');
+   btn.setAttribute('aria-controls','mapInfo');
+   btn.onclick=()=>{
+     if(active===btn)return closeInfo();
+     if(active)active.setAttribute('aria-expanded','false');
+     active=btn;
+     btn.setAttribute('aria-expanded','true');
+     $('detailText').textContent=btn.dataset.info;
+     $('jump').href='#'+btn.dataset.to;
+     $('jump').textContent=({goal:'Cel kapitałowy',openPanel:'Otwarte pozycje',ledger:'Historia transakcji'})[btn.dataset.to]+' ↓';
+     info.hidden=false;
+     $('jump').focus({preventScroll:true});
+     info.scrollIntoView({block:'nearest'});
+   };
+ });
+ $('dismiss').onclick=closeInfo;
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)closeInfo()});
+ const links=$('links');
+ function connect(){
+   const box=links.getBoundingClientRect(),h=hub.getBoundingClientRect();
+   const x=h.left+h.width/2-box.left,y=h.top+h.height/2-box.top;
+   links.replaceChildren();
+   map.querySelectorAll('.stat').forEach(node=>{
+     const b=node.getBoundingClientRect(),left=b.left+b.width/2<h.left+h.width/2;
+     const tx=(left?b.right:b.left)-box.left,ty=b.top+b.height/2-box.top;
+     const path=document.createElementNS(links.namespaceURI,'path');
+     const mid=(x+tx)/2;
+     path.setAttribute('d',b.top>=h.bottom?'M'+x+' '+y+' V'+ty+' H'+tx:
+       'M'+x+' '+y+' C'+mid+' '+y+' '+mid+' '+ty+' '+tx+' '+ty);
+     path.setAttribute('stroke',node.style.getPropertyValue('--tone'));
+     links.append(path);
+   });
+ }
+ new ResizeObserver(connect).observe(map);
+ if(!ctx)return;
+ const still=matchMedia('(prefers-reduced-motion: reduce)');
+ let angle=0;
+ function draw(){
+   ctx.setTransform(2,0,0,2,320,320);
+   ctx.clearRect(-160,-160,320,320);
+   const glow=ctx.createRadialGradient(-32,-40,0,0,0,146);
+   ['#10344d','#071528','#0d3753','#38dfff88','#1d90e000'].forEach((c,i)=>glow.addColorStop([0,.6,.82,.88,1][i],c));
+   ctx.fillStyle=glow;ctx.fillRect(-160,-160,320,320);
+   for(let j=-18;j<=18;j++){
+     const lat=j*Math.PI/38,r=126*Math.cos(lat);
+     for(let i=0;i<88;i++){
+       const a=i*Math.PI/44+angle,x=r*Math.cos(a),z=r*Math.sin(a),y=126*Math.sin(lat);
+       const v=y*.94-z*.342;
+       if(z*.94+y*.342<0)continue;
+       ctx.fillStyle='rgba(108,235,255,'+(.09+.8*Math.pow(Math.hypot(x,v)/126,4))+')';
+       ctx.fillRect(x-1,v-1,2,2);
+     }
+   }
+   ctx.strokeStyle='#68dfff99';ctx.beginPath();ctx.ellipse(0,0,155,65,-.42,0,Math.PI*2);ctx.stroke();
+   ctx.rotate(-.42);ctx.fillStyle='#adffed';ctx.beginPath();ctx.arc(155*Math.cos(angle),65*Math.sin(angle),4,0,7);ctx.fill();
+ }
+ draw();
+ setInterval(()=>{if(!still.matches&&!document.hidden&&hub.getBoundingClientRect().bottom>0){angle+=.009;draw()}},60);
+}
+try{setupMap()}catch(error){console.error(error)}
 </script>
 </body>
 </html>
