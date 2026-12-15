@@ -123,7 +123,7 @@ dialog meter{width:100%;height:20px}
 <div class="strategy-tabs" role="group" aria-label="Zakres wyników"><button type="button" data-mode="current" class="active">Obecna reguła RSI · od 29.10</button><button type="button" data-mode="rsi89">RSI 89 od początku</button><button type="button" data-mode="all">Wszystkie testy</button></div>
 <p id="scope" class="scope">Obecna reguła wejścia SHORT RSI powyżej 89, od 29.10.2026 (UK).</p>
 <style>
-#comparison{margin:14px 0 20px;background:linear-gradient(130deg,#14243a,#0e1726);border:1px solid #334961;border-radius:20px;padding:clamp(12px,2vw,24px)}
+.saved{margin:10px 0;color:#b4c9df;overflow-wrap:anywhere}.saved summary{cursor:pointer;color:#6edfff}#comparison{margin:14px 0 20px;background:linear-gradient(130deg,#14243a,#0e1726);border:1px solid #334961;border-radius:20px;padding:clamp(12px,2vw,24px)}
 #comparison p{margin:8px 0;color:#c2d0df;font-size:13px}
 #comparison a{color:#8ce8ff}
 #comparison button,#comparison select,.resultTabs button{cursor:pointer;border:1px solid #435873;color:white;background:#192b43;padding:9px 12px;border-radius:10px;font:inherit}
@@ -145,11 +145,20 @@ dialog meter{width:100%;height:20px}
  <div class="panel-head"><h2>Wygrane i przegrane</h2><select id="comparePeriod" aria-label="Okres zamknięcia pozycji"><option value="all">Cała historia</option><option value="30d">30 dni</option><option value="7d">7 dni</option><option value="3d">3 dni</option><option value="24h">24 godziny</option></select></div>
  <div id="counts"></div>
  <p id="coverage"></p>
- <button id="moreData" hidden></button>
- <div><label><input id="sameSet" type="checkbox"> Porównaj tylko pozycje z pełnymi odczytami do +15 min</label></div><p id="finding"></p>
+ <p id="storageInfo">Do dodatkowych wykresów pobierz świece z BloFin. Wyniki zapiszą się w tej przeglądarce. Brakujące pozycje możesz sprawdzić ponownie.</p><button id="moreData" hidden></button>
+ <div><label><input id="sameSet" type="checkbox"> Porównaj tylko pozycje z RSI, MFI i ceną do +15 min</label></div><p id="finding"></p>
  <label for="compareTime">Wspólny kursor · <b id="minute"></b></label>
  <input type="range" id="compareTime" min="0" max="15" value="6">
- <div id="plots"></div>
+ <p>21 wykresów ze świec BloFin · kliknij wykres, by przesunąć wspólny kursor. Poprzedni odczyt oznacza świecę 5 min wcześniej.</p>
+<details><summary>Jednostki i źródła danych</summary><p>MACD (12, 26, 9) i histogram pokazujemy jako procent ceny. SMA to procentowe odchylenie średniej od ceny. ATR to średnia z 14 zakresów rzeczywistych w procentach ceny. Wolumen i zmiana OBV są w kontraktach. Wsparcie i opór to najbliższe potwierdzone dołki poniżej i szczyty powyżej ceny z 8 godzin, z dwiema świecami po każdej stronie. Kreska oznacza brak wartości. Oryginalne odczyty bota są w historii pozycji.</p></details>
+<label>Wykresy <select id="chartFamily">
+<option value="">Wszystkie (21)</option>
+<option value="0,1,2,17">RSI, MFI i cena</option>
+<option value="3,4,5,18">MACD</option>
+<option value="6,7,19,20">Stochastic</option>
+<option value="8,9,10">SMA i ATR</option>
+<option value="11,12,13,14">OBV i wolumen</option>
+<option value="15,16">Wsparcie i opór</option></select></label><div id="plots"></div>
  <details><summary>Jak czytać wykresy?</summary>
  <p>Linie pokazują mediany dla pozycji z dodatnim i ujemnym wynikiem netto po prowizjach. Zero na osi czasu to ostatnie zamknięcie świecy 5 min przed wejściem lub w chwili wejścia. Cena pokazuje zmianę procentową od tego zamknięcia, bez odwracania znaku dla SHORT.</p>
  <p>RSI 14 mierzy dynamikę ceny, MFI 14 uwzględnia też wolumen. Oba są obliczane ze świec BloFin. Kursor pokazuje liczbę dostępnych odczytów w każdej grupie. Po zamknięciu pozycji kolejne odczyty wypadają z porównania. Późniejsze różnice mogą wynikać z tego, które pozycje pozostały otwarte.</p>
@@ -257,7 +266,7 @@ let busy=false;
 const STEP=300000;
 function indicatorButton(t){
  const key=[t.inst,t.opened??t.opened_ms,t.closed??0].join('|');
- return '<button type="button" class="signals" data-key="'+safe(key)+'">Wskaźniki i rozjazdy · 5 min ›</button>';
+ return savedPanel(t)+'<button type="button" class="signals" data-key="'+safe(key)+'">Wskaźniki i rozjazdy · 5 min ›</button>';
 }
 async function candlesFor(inst,start,end,signal){
  const rows=new Map();
@@ -276,7 +285,7 @@ async function candlesFor(inst,start,end,signal){
      oldest=Math.min(oldest,time);
      if(time<from||String(bar[8])!=='1')continue;
      const [h,l,c,v]=[2,3,4,6].map(i=>n(bar[i]));
-     if(h>=c&&c>=l&&l>0&&v!=null&&v>=0)rows.set(time,{time:time+STEP,c,typ:(h+l+c)/3,v});
+     if(n(bar[5])!=null&&h>=c&&c>=l&&l>0&&v!=null&&v>=0)rows.set(time,{time:time+STEP,c,h,l,vol:n(bar[5]),typ:(h+l+c)/3,v});
    }
    if(oldest===cursor)break;
    cursor=oldest;
@@ -390,7 +399,7 @@ document.addEventListener('click',async e=>{
 
 function compactTrade(t){
  const snap=t.signal_snapshot||{};
- return {currentRsi89:t.side==='SHORT' && snap.rsi89_short_entry===true,inst:String(t.inst||''),side:String(t.side||''),opened:n(t.opened_ms),closed:n(t.closed_ms),net:n(t.net_pnl_usdt),notional:n(t.notional_usdt),reason:String(t.reason||''),rsi:n(snap.rsi14??snap.rsi??t.entry_rsi14),rsiExit:n(t.exit_rsi14??t.rsi_exit),rsiMin:n(t.rsi_min??t.rsi14_min),rsiMax:n(t.rsi_max??t.rsi14_max),strategy:String(t.strategy||''),result:String(t.result||'')};
+ return {signal_snapshot:snap,currentRsi89:t.side==='SHORT' && snap.rsi89_short_entry===true,inst:String(t.inst||''),side:String(t.side||''),opened:n(t.opened_ms),closed:n(t.closed_ms),net:n(t.net_pnl_usdt),notional:n(t.notional_usdt),reason:String(t.reason||''),rsi:n(snap.rsi14??snap.rsi??t.entry_rsi14),rsiExit:n(t.exit_rsi14??t.rsi_exit),rsiMin:n(t.rsi_min??t.rsi14_min),rsiMax:n(t.rsi_max??t.rsi14_max),strategy:String(t.strategy||''),result:String(t.result||'')};
 }
 // Uses the same unique contiguous suffix calculation as blofin_daily_ntfy_report.py.
 function findResetSuffix(history,earned){
@@ -427,15 +436,69 @@ function periodItems(){
 }
 const samples=new Map();
 const sampleKey=t=>t.inst+'|'+t.opened;
-function toSample(bars,start){
- const seq=indicators(bars,start-3*STEP);
- if(seq.length<4||seq[0].time!==start-3*STEP)return [];
- const round=v=>v==null?null:+v.toFixed(4);
- return seq.map(b=>[round(b.r),round(b.m),round(100*(b.c/seq[3].c-1))]);
+function extraSeries(bars,i){
+ const b=bars[i],c=b.c;
+ const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
+ const window=(n,end=i)=>bars.slice(end-n+1,end+1);
+ const dist=x=>100*(x/c-1);
+ const closes=bars.slice(Math.max(0,i-199),i+1).map(a=>a.c);
+ function ema(values,n){
+   if(values.length<n)return [];
+   const result=[avg(values.slice(0,n))];
+   for(const x of values.slice(n))result.push(result.at(-1)+(x-result.at(-1))*2/(n+1));
+   return result;
+ }
+ const fast=ema(closes,12),dif=ema(closes,26).map((x,j)=>fast[j+14]-x);
+ const macd=dif.at(-1),dea=ema(dif,9).at(-1);
+ const stoch=j=>{
+   if(j<13)return null;
+   const a=window(14,j),high=Math.max(...a.map(x=>x.h)),low=Math.min(...a.map(x=>x.l));
+   return high===low?50:100*(bars[j].c-low)/(high-low);
+ };
+ const atr=avg(window(14).map((x,j)=>{
+   const prev=bars[i-14+j].c;
+   return Math.max(x.h-x.l,Math.abs(x.h-prev),Math.abs(x.l-prev));
+ }));
+ const vols=window(5),obv=vols.reduce((s,x,j)=>s+Math.sign(x.c-bars[i-5+j].c)*x.vol,0);
+ const mean=i>=20?avg(window(20,i-1).map(x=>x.vol)):null;
+ let support=null,resistance=null;
+ for(let j=i-93;i>=95&&j<=i-2;j++){
+   const a=bars[j],near=[bars[j-2],bars[j-1],bars[j+1],bars[j+2]];
+   if(a.l<=c&&near.every(x=>x.l>a.l))support=Math.max(support??0,a.l);
+   if(a.h>=c&&near.every(x=>x.h<a.h))resistance=Math.min(resistance??Infinity,a.h);
+ }
+ return [100*macd/c,100*dea/c,100*(macd-dea)/c,stoch(i),i>=15?avg([stoch(i),stoch(i-1),stoch(i-2)]):null,
+ dist(avg(closes.slice(-10))),i>=19?dist(avg(closes.slice(-20))):null,100*atr/c,obv,b.vol,mean,mean?b.vol/mean:null,
+ support==null?null:-dist(support),resistance==null?null:dist(resistance)];
 }
-const metrics=['RSI 14','MFI 14','Zmiana ceny'];
+function toSample(bars,start){
+ const seq=indicators(bars,start-4*STEP);
+ if(seq.length<5||seq[0].time!==start-4*STEP)return [];
+ const round=v=>Number.isFinite(v)?+v.toFixed(5):null;
+ const first=bars.findIndex(x=>x.time===seq[0].time);
+ const rows=seq.map((b,i)=>[b.r,b.m,100*(b.c/seq[4].c-1),...extraSeries(bars,first+i)].map(round));
+ return rows.map((row,i)=>{
+   const prev=i?rows[i-1]:null;
+   return [...row,...[0,5,6,7].map(k=>prev?.[k]??null)];
+ }).slice(1);
+}
+const metrics=['RSI 14','MFI 14','Zmiana ceny','MACD · DIF','MACD · DEA','Histogram MACD','Stochastic K','Stochastic D','SMA 10 względem ceny','SMA 20 względem ceny','ATR 14','OBV · zmiana 5 świec','Wolumen','Śr. wolumen 20 poprzednich','Wolumen / średnia 20','Odległość do wsparcia','Odległość do oporu','Poprzednie RSI','Poprzedni histogram','Poprzednie K','Poprzednie D'];
+const bounded=k=>[0,1,6,7,17,19,20].includes(k);
+const percent=k=>[2,3,4,5,8,9,10,15,16,18].includes(k);
+const quantity=k=>[11,12,13].includes(k);
+const digits=k=>[3,4,5,18].includes(k)?4:2;
+const shortNum=v=>new Intl.NumberFormat('pl-PL',{notation:'compact',maximumSignificantDigits:3}).format(v);
+const savedFields={rsi14:'RSI 14',rsi14_previous:'Poprzednie RSI',macd_dif:'MACD DIF',macd_dea:'MACD DEA',macd_hist:'Histogram',macd_hist_previous:'Poprz. histogram',stoch_k:'Stoch K',stoch_d:'Stoch D',stoch_k_previous:'Poprz. K',stoch_d_previous:'Poprz. D',sma10:'SMA 10',sma20:'SMA 20',atr14_pct:'ATR 14 (%)',obv_delta_5:'Zmiana OBV',signal_volume:'Wolumen',signal_mean20_prev:'Śr. wolumen 20',volume_strength_20:'Wolumen / średnia',btc15_return_pct:'BTC 15 min (%)',support:'Wsparcia',resistance:'Opory'};
+function savedPanel(t){
+ const s=t.signal_snapshot||{};
+ const rows=Object.entries(savedFields).filter(([k])=>s[k]!=null).map(([k,name])=>{
+   const values=[s[k]].flat().filter(Number.isFinite).map(v=>v.toLocaleString('pl-PL',{maximumSignificantDigits:8}));
+   return '<div>'+name+' · '+(values.join(', ')||'—')+'</div>';
+ });
+ return rows.length?'<details class="saved"><summary>Zapis bota przy wejściu</summary>'+rows.join('')+'</details>':'';
+}
 const minuteLabel=i=>i===3?'Wejście':(i>3?'+':'')+((i-3)*5)+' min';
-const fmtMetric=(v,k)=>v==null?'—':f(v,2)+(k===2?'%':'');
+const fmtMetric=(v,k)=>v==null?'—':(quantity(k)?shortNum(v):f(v,digits(k)))+(percent(k)?'%':k===14?'×':'');
 function medianAt(group,i,k){
  const numbers=[];
  for(const t of group){
@@ -455,18 +518,18 @@ function showPoint(i){
    $('mark'+k).setAttribute('transform','translate('+(48+18*i)+' 0)');
    $('read'+k).innerHTML=lines.map((line,g)=>'<b class="'+(g?'lossLine':'winLine')+'">'+(g?'P ':'W ')+fmtMetric(line[i].value,k)+' ('+line[i].size+')</b>').join('');
    const [a,b]=lines.map(l=>l[i].value);
-   $('gap'+k).textContent=minuteLabel(i)+' · W − P '+(a==null||b==null?'—':signed(a-b,2)+(k===2?' p.p.':' pkt'));
+   $('gap'+k).textContent=minuteLabel(i)+' · W − P '+(a==null||b==null?'—':(quantity(k)?shortNum(a-b):signed(a-b,digits(k)))+(percent(k)?' p.p.':quantity(k)?' kontr.':k===14?'×':' pkt'));
  });
 }
 function renderPlot(lines,k){
  const vals=lines.flat().map(p=>p.value).filter(Number.isFinite);
- const lo=Math.min(...vals),hi=Math.max(...vals),pad=Math.max(.01,(hi-lo)*.12);
- const top=k===2?hi+pad:Math.min(100,hi+pad),bottom=k===2?lo-pad:Math.max(0,lo-pad);
+ const lo=Math.min(...vals),hi=Math.max(...vals),pad=Math.max(.0001,(hi-lo)*.12);
+ const top=!bounded(k)?hi+pad:Math.min(100,hi+pad),bottom=bounded(k)||[10,12,13,14,15,16].includes(k)?Math.max(0,lo-pad):lo-pad;
  const y=v=>12+114*(top-v)/(top-bottom);
  let svg='';
  if(vals.length){
    for(const v of [top,(top+bottom)/2,bottom]){
-     svg+='<text x="42" y="'+(y(v)+4)+'" text-anchor="end">'+f(v,k===2?2:1)+'</text><path d="M48 '+y(v)+'h270" stroke="#263954"/>';
+     svg+='<text x="42" y="'+(y(v)+4)+'" text-anchor="end">'+(quantity(k)?shortNum(v):f(v,bounded(k)?1:3))+'</text><path d="M48 '+y(v)+'h270" stroke="#263954"/>';
    }
    svg+='<path d="M102 8V130" stroke="#91a6bf" stroke-dasharray="3 3"/>';
    lines.forEach((line,g)=>{
@@ -483,20 +546,20 @@ function compareResults(a){
  const groups=[a.filter(t=>t.net>0),a.filter(t=>t.net<0)];
  const [w,l]=groups.map(g=>g.length);
  const eligible=groups.flat().filter(t=>t.opened>0);
- const ready=eligible.filter(t=>samples.has(sampleKey(t))).length;
+ const ready=eligible.filter(hasExtended).length;
  $('comparePeriod').value=view.period;
  $('counts').innerHTML='<b class="winLine">━ W · Wygrane '+w+'</b> &nbsp; <b class="lossLine">┄ P · Przegrane '+l+'</b> · Zerowe '+(a.length-w-l);
- $('coverage').textContent='Mediany · świece dla '+ready+' z '+(w+l)+' pozycji. W nawiasach liczba odczytów. Po zamknięciu pozycja wypada z wykresu.';
+ $('coverage').textContent='Rozszerzone dane · '+ready+' z '+(w+l)+' pozycji. W nawiasach liczba odczytów. Po zamknięciu pozycja wypada z wykresu.';
  if(!loadingSamples){
    $('moreData').hidden=!cacheReady||ready===eligible.length;
-   $('moreData').textContent='Pobierz brakujące świece ('+(eligible.length-ready)+')';
+   $('moreData').textContent='Oblicz wszystkie wskaźniki ('+(eligible.length-ready)+')';
  }
  const subset=$('sameSet').checked?groups.map(g=>g.filter(t=>{
    const s=samples.get(sampleKey(t));
-   return s?.length>=7&&s.slice(0,7).every(row=>row.every(Number.isFinite));
+   return s?.length>=7&&s.slice(0,7).every(row=>row.slice(0,3).every(Number.isFinite));
  })):groups;
  comparison=metrics.map((_,k)=>subset.map(g=>Array.from({length:16},(_,i)=>medianAt(g,i,k))));
- $('plots').innerHTML=comparison.map(renderPlot).join('');
+ $('plots').innerHTML=comparison.map(renderPlot).join('');filterCharts();
  document.querySelectorAll('#plots svg').forEach(svg=>svg.onclick=e=>{
    const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
    showPoint(Math.max(0,Math.min(15,Math.round((point.x-48)/18))));
@@ -525,31 +588,53 @@ function compareResults(a){
 $('sameSet').onchange=()=>compareResults(periodItems());
 $('compareTime').oninput=e=>showPoint(+e.target.value);
 $('comparePeriod').onchange=e=>document.querySelector('[data-period="'+e.target.value+'"]').click();
+const hasExtended=t=>samples.get(sampleKey(t))?.[0]?.length===metrics.length;
+const localKey='blofin.indicators.5m.v3';
+function saveSamples(){
+ try{localStorage.setItem(localKey,JSON.stringify([...samples].filter(([,v])=>v[0]?.length===metrics.length)))}
+ catch{$('storageInfo').textContent='Pamięć przeglądarki niedostępna. Wyniki pozostaną do zamknięcia strony.'}
+}
+function filterCharts(){
+ const selected=$('chartFamily').value;
+ const indices=selected?selected.split(',').map(Number):null;
+ document.querySelectorAll('#plots article').forEach((el,k)=>el.hidden=!!indices&&!indices.includes(k));
+}
+$('chartFamily').onchange=filterCharts;
 $('moreData').onclick=async()=>{
  if(loadingSamples){loadingSamples='stop';return}
  loadingSamples=true;
- const todo=periodItems().filter(t=>t.net&&t.opened>0&&!samples.has(sampleKey(t))).reverse();
- for(let i=0;i<todo.length&&loadingSamples===true;i++){
-   const t=todo[i],start=Math.floor(t.opened/STEP)*STEP;
-   const end=Math.min(start+12*STEP,Math.floor(t.closed/STEP)*STEP);
-   $('moreData').textContent='Zatrzymaj · '+(i+1)+' / '+todo.length;
-   try{
-     const bars=await candlesFor(t.inst,start-3*STEP,end,AbortSignal.timeout(10000));
-     const seq=toSample(bars,start);
-     if(seq.length)samples.set(sampleKey(t),seq);
-   }catch{}
-   if(i%10===0)compareResults(periodItems());
-   await new Promise(done=>setTimeout(done,350));
+ const todo=periodItems().filter(t=>t.net&&t.opened>0&&!hasExtended(t)).reverse();
+ let completed=0;
+ async function worker(){
+   while(loadingSamples===true&&todo.length){
+     const t=todo.shift(),start=Math.floor(t.opened/STEP)*STEP;
+     const end=Math.min(start+12*STEP,Math.floor(t.closed/STEP)*STEP);
+     try{
+       const bars=await candlesFor(t.inst,start-4*STEP,end,AbortSignal.timeout(10000));
+       const seq=toSample(bars,start);
+       if(seq.length)samples.set(sampleKey(t),seq);
+     }catch{}
+     completed++;
+     $('moreData').textContent='Zatrzymaj · sprawdzono '+completed+' · pozostało '+todo.length;
+     if(completed%10===0||completed===2){saveSamples();compareResults(periodItems())}
+     await new Promise(done=>setTimeout(done,600));
+   }
  }
- loadingSamples=false;compareResults(periodItems());
+ $('moreData').textContent='Zatrzymaj pobieranie';
+ await Promise.all([worker(),worker()]);
+ saveSamples();loadingSamples=false;compareResults(periodItems());
 };
+try{
+ for(const [key,values] of JSON.parse(localStorage.getItem(localKey)||'[]')){
+   if(typeof key==='string'&&Array.isArray(values)&&values.length<=16&&values.every(row=>Array.isArray(row)&&row.length===metrics.length&&row.every(x=>x===null||Number.isFinite(x))))samples.set(key,values);
+ }
+}catch{}
 fetch('cohort-5m-v1.json').then(r=>r.json()).then(data=>{
- for(const [key,values] of Object.entries(data))samples.set(key,values);
+ for(const [key,values] of Object.entries(data))if(!samples.has(key))samples.set(key,values);
 }).catch(()=>{}).finally(()=>{
  cacheReady=true;
  compareResults(periodItems());
 });
-
 function display(){
  const a=periodItems();
  const total=a.reduce((s,t)=>s+(t.net||0),0);
