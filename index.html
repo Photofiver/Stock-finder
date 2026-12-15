@@ -147,7 +147,40 @@ dialog meter{width:100%;height:20px}
  <p id="coverage"></p>
  <p id="storageInfo">Do dodatkowych wykresów pobierz świece z BloFin. Wyniki zapiszą się w tej przeglądarce. Brakujące pozycje możesz sprawdzić ponownie.</p><button id="moreData" hidden></button>
  <div><label><input id="sameSet" type="checkbox"> Porównaj tylko pozycje z RSI, MFI i ceną do +15 min</label></div><p id="finding"></p>
- <label for="compareTime">Wspólny kursor · <b id="minute"></b></label>
+ <style>
+#profiles{margin:18px 0;padding:clamp(10px,1.6vw,20px);border:1px solid #36526d;border-radius:17px;background:#091423;scroll-margin-top:10px}
+#profiles .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:12px 0}
+#profiles label{font-size:12px;color:#bdcee1;min-width:0;flex:1 1 180px}
+#profiles select{display:block;width:100%;margin-top:4px;font-size:13px;min-width:0}
+#profiles .pick{flex:2 1 280px}
+#profileCanvas{display:block;width:100%;height:350px;cursor:crosshair;touch-action:pan-y pinch-zoom}
+#profiles input{width:100%;accent-color:#73cfff}
+#profileStats{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px;background:#14273d;border-radius:12px;font-variant-numeric:tabular-nums}
+#profileStats strong{flex-basis:100%}
+#profiles .legend{font-size:13px;display:flex;gap:12px;flex-wrap:wrap}
+#profiles .note{font-size:12px;color:#a4b9d3}
+#profiles button{padding:7px 10px;font-size:12px}
+@media(max-width:600px){#profileCanvas{height:310px}#profiles label{flex:1 1 115px}#profiles select{padding:8px 4px}}
+</style>
+<section id="profiles" aria-labelledby="profileTitle">
+<h2 id="profileTitle">Wszystkie transakcje na jednym wykresie</h2>
+<p>Każda cienka linia łączy wskaźniki jednej pozycji w wybranym momencie. Grube linie pokazują mediany grup.</p>
+<div class="controls">
+<label>Wynik<select id="profileGroup"><option value="all">Wszystkie</option><option value="1">Wygrane</option><option value="-1">Przegrane</option><option value="0">Zerowe</option></select></label>
+<label class="pick">Wyróżnij transakcję<select id="profileTrade"></select></label>
+<label>Odczytaj wskaźnik<select id="profileAxis"></select></label>
+<button id="profileFade" aria-pressed="false">Tylko mediany</button>
+</div>
+<div class="legend"><b class="winLine">━━ Wygrane</b><b class="lossLine">┄┄ Przegrane</b><span id="profileKey"></span></div>
+<p id="profileCoverage" class="note"></p>
+<canvas id="profileCanvas" role="img" aria-label="Profile transakcji na równoległych osiach wskaźników"></canvas>
+<div id="profileStats" aria-live="polite"></div>
+<label for="profileTime">Czas względem wejścia · <b id="profileWhen"></b></label>
+<input type="range" id="profileTime" min="0" max="15" value="3">
+<p class="note">Dotknij osi, by odczytać liczby. Wyżej oznacza większą wartość na tle innych pozycji dla tego wskaźnika. Skala percentylowa jest liczona osobno dla każdej osi i chwili, przed filtrem wyniku. Przerwy oznaczają brak danych.</p>
+<a href="#moreData" id="profileLoad">Pobierz dane pozostałych wskaźników ↑</a>
+</section>
+<label for="compareTime">Wspólny kursor · <b id="minute"></b></label>
  <input type="range" id="compareTime" min="0" max="15" value="6">
  <p>21 wykresów ze świec BloFin · kliknij wykres, by przesunąć wspólny kursor. Poprzedni odczyt oznacza świecę 5 min wcześniej.</p>
 <details><summary>Jednostki i źródła danych</summary><p>MACD (12, 26, 9) i histogram pokazujemy jako procent ceny. SMA to procentowe odchylenie średniej od ceny. ATR to średnia z 14 zakresów rzeczywistych w procentach ceny. Wolumen i zmiana OBV są w kontraktach. Wsparcie i opór to najbliższe potwierdzone dołki poniżej i szczyty powyżej ceny z 8 godzin, z dwiema świecami po każdej stronie. Kreska oznacza brak wartości. Oryginalne odczyty bota są w historii pozycji.</p></details>
@@ -542,6 +575,129 @@ function renderPlot(lines,k){
  return '<article><strong>'+metrics[k]+'</strong><svg viewBox="0 0 338 153" fill="#b4c9df" font-size="11" role="img" aria-label="'+metrics[k]+' · mediany wygranych i przegranych">'+svg+
  '<path id="mark'+k+'" d="M0 5V130" stroke="#fff"/><text y="147" x="38">−15</text><text y="147" x="85">Start</text><text y="147" x="146">+15</text><text y="147" x="200">+30</text><text y="147" x="254">+45</text><text y="147" x="305">+60</text></svg><div class="readout" id="read'+k+'"></div><small id="gap'+k+'"></small></article>';
 }
+const profileLabels=['RSI','MFI','Cena %','DIF','DEA','Hist.','K','D','SMA10','SMA20','ATR','Δ OBV','Wol.','Śr. 20','Wol. ×','Wspar.','Opór','RSI −1','Hist. −1','K −1','D −1'];
+let profileTrades=[],profileColumns=[],profilePositions=[],profileAxis=0;
+function profileMedian(values){
+ const a=values.filter(Number.isFinite).sort((x,y)=>x-y);
+ const m=Math.floor(a.length/2);
+ return a.length?(a[m]+a[Math.floor((a.length-1)/2)])/2:null;
+}
+function refreshProfiles(trades){
+ profileTrades=trades;
+ const step=+$('profileTime').value,group=$('profileGroup').value;
+ $('profileWhen').textContent=minuteLabel(step);
+ const available=[];
+ for(const t of trades){
+   const row=samples.get(sampleKey(t))?.[step];
+   if(!row||!row.some(Number.isFinite)||(Math.floor(t.opened/STEP)+step-3)*STEP>t.closed)continue;
+   available.push({t,row,sign:Math.sign(t.net),id:sampleKey(t)});
+ }
+ const visible=available.filter(p=>group==='all'||p.sign===+group);
+ profilePositions=visible;
+ const old=$('profileTrade').value;
+ $('profileTrade').innerHTML='<option value="">Bez wyróżnienia</option>'+[...visible].reverse().map(p=>'<option value="'+safe(p.id)+'">'+safe(p.t.inst)+' · '+safe(fmtDate(p.t.opened))+' · '+signed(p.t.net)+' USDT</option>').join('');
+ if(visible.some(p=>p.id===old))$('profileTrade').value=old;
+ profileColumns=[];
+ metrics.forEach((name,k)=>{
+   const sorted=available.map(p=>p.row[k]).filter(Number.isFinite).sort((a,b)=>a-b);
+   if(!sorted.length)return;
+   const rank=new Map();
+   for(let j=0;j<sorted.length;){
+     let end=j+1;
+     while(end<sorted.length&&sorted[end]===sorted[j])end++;
+     rank.set(sorted[j],sorted.length===1 ? 0.5 : (j+end-1)/2/(sorted.length-1));
+     j=end;
+   }
+   const stats=[1,-1,0].map(sign=>{
+     const vals=visible.filter(p=>p.sign===sign).map(p=>p.row[k]).filter(Number.isFinite);
+     return {size:vals.length,value:profileMedian(vals),level:profileMedian(vals.map(v=>rank.get(v)))};
+   });
+   profileColumns.push({k,name,rank,stats});
+ });
+ if(!profileColumns.some(c=>c.k===profileAxis))profileAxis=profileColumns[0]?.k??0;
+ $('profileAxis').innerHTML=profileColumns.map(c=>'<option value="'+c.k+'">'+c.name+'</option>').join('');
+ $('profileAxis').value=profileAxis;
+ $('profileCoverage').textContent='Widoczne pozycje '+visible.length+' z '+trades.filter(t=>group==='all'||Math.sign(t.net)===+group).length+' · osie '+profileColumns.length+' / 21 · komplet odczytów '+visible.filter(p=>p.row.filter(Number.isFinite).length===21).length+'. Po zamknięciu pozycji jej linia znika.';
+ $('profileLoad').hidden=$('moreData').hidden;
+ paintProfiles();
+}
+function paintProfiles(){
+ const canvas=$('profileCanvas'),ctx=canvas.getContext('2d'),w=canvas.clientWidth,h=canvas.clientHeight;
+ if(!ctx||!w)return;
+ const ratio=Math.min(2,devicePixelRatio||1);
+ canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);ctx.scale(ratio,ratio);
+ const cols=profileColumns,count=cols.length,top=29,bottom=h-71;
+ const x=i=>count===1?w/2:10+i*(w-20)/(count-1);
+ const y=v=>bottom-v*(bottom-top);
+ const chosen=profilePositions.find(p=>p.id===$('profileTrade').value);
+ const colors=['#58efbf','#ff8299','#a1b3ce'];
+ const only=$('profileFade').getAttribute('aria-pressed')==='true';
+ $('profileKey').textContent=chosen?'● Biała linia · '+chosen.t.inst:profilePositions.some(p=>!p.sign)?'Zerowe · szary':'';
+ ctx.font='11px system-ui';ctx.fillStyle='#96acc5';
+ ctx.fillText('100% · najwyższe',5,15);
+ ctx.fillText('0% · najniższe',5,h-4);
+ for(const q of [0,.25,.5,.75,1]){
+   ctx.strokeStyle='#24384d';ctx.beginPath();ctx.moveTo(0,y(q));ctx.lineTo(w,y(q));ctx.stroke();
+ }
+ cols.forEach((c,i)=>{
+   c.x=x(i);
+   const on=c.k===profileAxis;
+   if(on){ctx.fillStyle='#80caff33';ctx.fillRect(c.x-5,top,10,bottom-top)}
+   ctx.strokeStyle=on?'#e5f6ff':'#38516b';
+   ctx.beginPath();ctx.moveTo(c.x,top);ctx.lineTo(c.x,bottom);ctx.stroke();
+   ctx.save();ctx.translate(c.x,bottom+6);ctx.rotate(-Math.PI/2);ctx.textAlign='right';
+   ctx.fillStyle=on?'white':'#b5cae1';ctx.font=(w<360?'10':'12')+'px system-ui';
+   ctx.fillText(profileLabels[c.k],0,3);ctx.restore();
+ });
+ function line(levels,color,width,opacity,dash,points){
+   ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=width;ctx.globalAlpha=opacity;ctx.setLineDash(dash);
+   ctx.beginPath();let connected=false;
+   levels.forEach((v,i)=>{
+     if(v==null){connected=false;return}
+     if(connected)ctx.lineTo(x(i),y(v));else ctx.moveTo(x(i),y(v));
+     connected=true;
+   });
+   ctx.stroke();ctx.setLineDash([]);
+   levels.forEach((v,i)=>{
+     if(v==null||(!points&&(levels[i-1]!=null||levels[i+1]!=null)))return;
+     ctx.beginPath();ctx.arc(x(i),y(v),points?3:1.4,0,2*Math.PI);ctx.fill();
+   });
+   ctx.globalAlpha=1;
+ }
+ const levels=p=>cols.map(c=>c.rank.get(p.row[c.k]));
+ if(!only)for(const p of profilePositions){
+   line(levels(p),colors[p.sign===1?0:p.sign===-1?1:2],1,Math.min(.36,1.35/Math.sqrt(profilePositions.length)),[],false);
+ }
+ for(let g=0;g<3;g++){
+   const values=cols.map(c=>c.stats[g].level);
+   line(values,'#07111f',5,.85,g===1?[6,4]:[],false);
+   line(values,colors[g],2.6,1,g===1?[6,4]:[],true);
+ }
+ if(chosen)line(levels(chosen),'#fff',2,1,[],true);
+ const axis=cols.find(c=>c.k===profileAxis);
+ if(!axis||!profilePositions.length){
+   $('profileStats').textContent='Brak odczytów dla tego wyboru. Zmień czas lub grupę.';return;
+ }
+ const k=axis.k;
+ $('profileStats').innerHTML='<strong>'+axis.name+' · '+minuteLabel(+$('profileTime').value)+'</strong>'+
+ axis.stats.map((s,i)=>(i<2&&($('profileGroup').value==='all'||+$('profileGroup').value===[1,-1][i])||s.size)?'<b style="color:'+colors[i]+'">'+['Wygrane','Przegrane','Zerowe'][i]+' '+fmtMetric(s.value,k)+' ('+s.size+')</b>':'').join('')+
+ (chosen?'<span>'+safe(chosen.t.inst)+' · '+fmtMetric(chosen.row[k],k)+'</span>':'');
+}
+$('profileCanvas').onclick=e=>{
+ if(!profileColumns.length)return;
+ const pos=e.clientX-e.currentTarget.getBoundingClientRect().left;
+ profileAxis=profileColumns.reduce((a,b)=>Math.abs(a.x-pos)<Math.abs(b.x-pos)?a:b).k;
+ $('profileAxis').value=profileAxis;paintProfiles();
+};
+$('profileAxis').onchange=e=>{profileAxis=+e.target.value;paintProfiles()};
+$('profileTrade').onchange=paintProfiles;
+$('profileGroup').onchange=$('profileTime').oninput=()=>refreshProfiles(profileTrades);
+$('profileFade').onclick=e=>{
+ const only=e.target.getAttribute('aria-pressed')!=='true';
+ e.target.setAttribute('aria-pressed',only);e.target.textContent=only?'Pokaż linie pozycji':'Tylko mediany';paintProfiles();
+};
+new ResizeObserver(paintProfiles).observe($('profileCanvas'));
+
 function compareResults(a){
  const groups=[a.filter(t=>t.net>0),a.filter(t=>t.net<0)];
  const [w,l]=groups.map(g=>g.length);
@@ -558,6 +714,7 @@ function compareResults(a){
    const s=samples.get(sampleKey(t));
    return s?.length>=7&&s.slice(0,7).every(row=>row.slice(0,3).every(Number.isFinite));
  })):groups;
+ refreshProfiles($('sameSet').checked?subset.flat().sort((a,b)=>a.closed-b.closed):a);
  comparison=metrics.map((_,k)=>subset.map(g=>Array.from({length:16},(_,i)=>medianAt(g,i,k))));
  $('plots').innerHTML=comparison.map(renderPlot).join('');filterCharts();
  document.querySelectorAll('#plots svg').forEach(svg=>svg.onclick=e=>{
@@ -1056,4 +1213,5 @@ refresh();
 </script>
 </body>
 </html>
+
 
